@@ -1,6 +1,6 @@
 ---
 name: shorts
-description: 주제 한 줄로 코드일지 쇼츠를 그릴링(묻기) → 기획안 → 곡 → 애니메틱 → 미리보기 → 업로드(1편 공개, 연작의 뒤 편은 18:00 예약)까지 진행한다. 30초 내외, 큰 주제는 연작. `/shorts`는 진행 상태, `/shorts complete`는 완성과 게시, `/shorts review`는 올린 영상의 제작 회고와 눈길 지표 회고. /shorts 로만 실행.
+description: 주제 한 줄로 코드일지 쇼츠를 그릴링(묻기) → 기획안 → 곡 → 애니메틱 → 미리보기 → 업로드(1편 공개, 연작의 뒤 편은 18:00 예약)까지 진행한다. 길이는 설명이 필요한 만큼, 큰 주제는 연작. `/shorts`는 진행 상태, `/shorts complete`는 완성과 게시, `/shorts review`는 올린 영상의 제작 회고와 눈길 지표 회고. /shorts 로만 실행.
 disable-model-invocation: true
 argument-hint: "[주제 | complete | review]"
 ---
