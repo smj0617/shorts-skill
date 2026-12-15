@@ -5,6 +5,8 @@
     python .claude/skills/shorts/scripts/check_parallel.py <영상 폴더> --full
 
   --full: 구간(--range)마다 기본 표본 + 대비 + craft, 캐시 없이. 동시 수 6(--parts는 6 이상만).
+          먼저 썸네일을 본다: thumbnail/thumb.png가 없으면 검사를 띄우지 않고 종료 코드 1(2026-12-15: 썸네일이 없어
+          첫 업로드 실패). 있으면 thumbnail/test_thumbnail_rules.py(있을 때)를 PY로 돌려 실패를 전하고 종료 코드 1.
   규칙 원본은 docs/agents/shorts-defaults.md "검사와 점검". 제작(5)·미리보기(6) 중에는 검사하지 않는다
   (확인은 snapshot과 make_words.py의 !!).
 
@@ -21,9 +23,14 @@ import argparse
 import json
 import re
 import subprocess
+import os
 import sys
 from pathlib import Path
 
+import active
+
+ROOT = Path(__file__).resolve().parents[4]
+THUMB_WAIT = 300   # 썸네일 기준 테스트를 기다리는 최대 시간(초)
 CHECK_CLI = "hyperframes@0.9.85"   # 0.9.30은 2026-11-23 Chrome을 못 띄움(장면 에이전트 셋이 모두 0.9.85로 돌림)
 PARTS = 3          # --range로 바뀐 구간만 볼 때
 WHOLE_PARTS = 6    # --range 없는 전체(가벼운 전체·--full): 12코어라 6갈래(2026-11-23 사용자: "전체검사 할 때도 구간별로 나눠서 병렬로 … 왜 안 지켜")
@@ -72,6 +79,32 @@ def keep_known(args, known):
     return out, [x for x in args if x not in out]
 
 
+def thumbnail_python(root=ROOT):
+    """썸네일 테스트를 돌릴 파이썬(numpy·PIL이 있는 PY): SHORTS_PY, README의 PY, 없으면 지금 파이썬."""
+    for py in (os.environ.get("SHORTS_PY"), active.python_path(root)):
+        if py and Path(py).exists():
+            return py
+    return sys.executable
+
+
+def check_thumbnail(vid, py=None):
+    """렌더 전 썸네일 검사. (문제 없나, 찍을 줄들)."""
+    folder = Path(vid) / "thumbnail"
+    if not (folder / "thumb.png").is_file():
+        return False, ["!! thumbnail/thumb.png 없음 — python thumbnail/promote_rough.py <고른 러프 번호>"]
+    if not (folder / "test_thumbnail_rules.py").is_file():
+        return True, []
+    try:
+        done = subprocess.run([py or thumbnail_python(), "-m", "unittest", "test_thumbnail_rules"], cwd=folder,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=THUMB_WAIT)
+    except (OSError, subprocess.SubprocessError) as error:
+        return False, [f"!! 썸네일 기준 테스트를 돌리지 못함(thumbnail/test_thumbnail_rules.py): {error}"]
+    if done.returncode == 0:
+        return True, ["썸네일 기준 테스트 통과(thumbnail/test_thumbnail_rules.py)"]
+    tail = [ln for ln in (done.stderr + done.stdout).splitlines() if ln.strip()][-30:]
+    return False, ["!! 썸네일 기준 테스트 실패(thumbnail/test_thumbnail_rules.py):"] + ["   " + ln for ln in tail]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
@@ -83,6 +116,14 @@ def main():
     ap.add_argument("extra", nargs="*")
     a = ap.parse_args()
     vid = Path(a.video).resolve()
+    sys.stdout.reconfigure(encoding="utf-8")
+    thumb_ok = True
+    if a.full:
+        thumb_ok, lines = check_thumbnail(vid)
+        if lines:
+            print("\n".join(lines), flush=True)
+        if not (vid / "thumbnail" / "thumb.png").is_file():
+            sys.exit(1)
     timing = json.loads((vid / "narration" / "timing.json").read_text(encoding="utf-8"))
     ranges = [tuple(float(x) for x in r.split(",")) for r in a.range]
     if a.parts is None:
@@ -115,7 +156,7 @@ def main():
         procs.append((name, log, subprocess.Popen(args, cwd=vid, stdout=log.open("w", encoding="utf-8"),
                                                   stderr=subprocess.STDOUT)))
         print(f"시작 {name} -> {log.relative_to(vid)}", flush=True)
-    bad = 0
+    bad = not thumb_ok
     for name, log, p in procs:
         code = p.wait()
         text = log.read_text(encoding="utf-8", errors="replace")
@@ -124,6 +165,8 @@ def main():
         for ln in hits[:30]:
             print("  ", ln)
         bad |= code != 0
+    if not thumb_ok:
+        print("\n!! 썸네일 기준 테스트 실패(맨 위 출력을 본다)")
     sys.exit(1 if bad else 0)
 
 

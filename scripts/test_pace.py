@@ -110,5 +110,27 @@ class PaceTest(unittest.TestCase):
         self.assertEqual([json.loads(ln)["ev"] for ln in lines], ["start", "end"])
 
 
+    def test_report_shows_elapsed_time_between_stage_lines(self):
+        import active
+        active.log_stage(self.root, "demo-shorts", 4, now=0)
+        pace.start("scene-a 레이어", "레이어", self.root, now=60)
+        pace.end("", self.root, now=4 * 60)
+        active.log_stage(self.root, "demo-shorts", 5, now=10 * 60)
+        active.log_stage(self.root, "demo-shorts", 4, now=40 * 60)       # 되돌아간 단계는 더한다
+        active.log_stage(self.root, "demo-shorts", 6, now=45 * 60)
+        out = pace.report(self.root, now=50 * 60)
+        self.assertIn("  5단계   3.0분 / 목표 15분", out)                  # start/end 줄은 그대로(장부의 단계는 진행 중 쇼츠 것)
+        self.assertEqual(out[-5:], [
+            "  단계 경과(active.py stage 줄, 기다린 시간 포함):",
+            "    4단계 애니메틱 연출 확인 15.0분 / 목표 10분",
+            "    5단계 제작 30.0분 / 목표 15분",
+            "    6단계 미리보기 5.0분(진행 중) / 목표 8분",
+            "    경과 합계 50.0분 / 목표 60분",
+        ])
+        self.assertEqual(pace.check(self.root, now=50 * 60), [])         # stage 줄은 기준 검사와 무관
+        active.log_stage(self.root, "demo-shorts", 10, now=55 * 60)      # 게시 완료 뒤로는 재지 않는다
+        self.assertEqual(pace.report(self.root, now=9999 * 60)[-1], "    경과 합계 55.0분 / 목표 60분")
+
+
 if __name__ == "__main__":
     unittest.main()

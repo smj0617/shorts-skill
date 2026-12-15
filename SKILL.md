@@ -11,22 +11,21 @@ argument-hint: "[주제 | complete | review]"
 
 ## 모든 흐름에 걸리는 규칙
 
-- **승인 문턱**: 사용자 승인은 기획안(2)과 미리보기(6, 다 본 뒤 `/shorts complete`) 두 번이고, 7단계 "네"는 게시 문턱이다(2026-11-11 사용자: 목표 영상 하나 1시간, 스토리보드 승인 대신 빠른 애니메틱으로 연출 확인). "승인 대기" 단계(2, 7)는 사용자가 승인했다고 말해야 다음 단계로 넘어간다. 수정 요청은 반영한 전체를 다시 보여 주고 같은 단계에 머문다. 단계를 넘길 때마다 `active.py stage`를 먼저 부른다. 7단계 승인은 게시 문턱이다: 사용자의 명시적인 "네" 없이는 게시 명령을 부르지 않는다([flows/complete.md](flows/complete.md) "게시 문턱"). 녹음 문턱(다시 녹음 포함)은 [flows/start.md](flows/start.md) S6 "녹음" 3이다.
+- **승인 문턱**: 사용자 승인은 기획안(2)과 미리보기(6, 다 본 뒤 `/shorts complete`) 두 번이고, 7단계 "네"는 게시 문턱이다(2026-11-11 사용자: 목표 영상 하나 1시간, 스토리보드 승인 대신 빠른 애니메틱으로 연출 확인). "승인 대기" 단계(2, 7)는 사용자가 승인했다고 말해야 다음 단계로 넘어간다. 수정 요청은 반영한 전체를 다시 보여 주고 같은 단계에 머문다. 단계를 넘길 때마다 `active.py stage`를 먼저 부른다. 7단계 승인은 게시 문턱이다: 사용자의 명시적인 "네" 없이는 게시 명령을 부르지 않는다([flows/complete.md](flows/complete.md) "게시 문턱"). 녹음 문턱(다시 녹음 포함)은 [flows/start-record.md](flows/start-record.md) S6 "녹음" 3이다.
   - 승인을 받으면 `## 의견 목록`에 `- <날짜> 승인: <기획안|게시 정보> <n>판`을 적는다. n은 전체를 사용자에게 보인 횟수다. 기획안에는 `(러프 <n>차, 곡 <n>번)`을 덧붙인다. 회고가 이 줄로 판 수를 센다.
 - **단계마다 새 세션**: 한 세션이 기획부터 미리보기까지 이어지면 대화가 길어져 느리고 비싸다(proxy-shorts: 12.9시간 한 세션에서 압축 두 번). 상태는 상태 기록과 쇼츠 명세에 있으니, 아래 세 지점에서는 Claude가 다음 단계 세션을 직접 열어 넘긴다.
   - 지점: 기획안 승인(2 → 3), 애니메틱을 보인 뒤(4 → 5), 미리보기를 다 본 뒤 `/shorts complete`(6 → 7). 앞의 두 지점은 감시 훅 `compact_guard.py`가 `active.py stage 3|5` 명령을 보고 새 세션을 열기 전 끝내기를 막는다(2026-12-09 restapi-3: 4 → 5에서 열지 않고 끝냄).
   - 압축 전 새 세션: 위 지점이 아니어도 대화가 길어지면 넘긴다. 압축되지 않아도 긴 대화에서는 처음 읽은 규칙이 묻힌다(사례는 규칙 카드 머리). 감시 훅 `.claude/hooks/compact_guard.py`(프로젝트 `.claude/settings.json`)가 대화 크기와 압축 횟수를 사용자 질문·도구 호출마다 잰다: 100k부터 사용자 질문마다 규칙 카드(`references/rules-card.md`)를 다시 넣고, 160k에서 "넘길 준비"(새 큰 일 시작 안 함), 200k를 넘거나 한 번이라도 압축되면 "지금 넘김"을 알리고 새 세션을 열기(`start_session` 또는 명령 자리의 `orca agent launch`) 전에는 끝내기를 막는다(세션당 3번까지, 사용자가 "여기서 계속"이면 막지 않음). 지금 상태는 `python .claude/hooks/compact_guard.py status`. 넘기는 때는 경계다(200k는 그대로 두되 세션이 너무 자주 바뀌지 않게): 160k부터는 새 큰 일(에이전트 띄우기, 장면 새로 짜기)을 시작하지 않고, 하던 의견 묶음이나 단계가 끝나는 지점에서 넘긴다. 일하는 도중에 끊지 않는다. 200k 끝내기 막기는 그 경계를 놓쳤을 때의 안전장치다. 알림이 오면 아래 "넘기기 전에"와 "세션 열기"를 한다. 단계는 그대로 둔다.
-  - 넘기기 전에: 승인과 그 자리에서 말로 정한 것을 모두 `## 의견 목록`에 적고, `active.py stage`로 단계를 넘기고, 돌고 있는 에이전트가 있으면 마치게 한다. 다음 세션이 알아야 할 것 중 명세에 없는 것(진행 중인 일, 알려진 문제)은 `<영상>/handoff-notes/session.md`에 적는다(형식은 제작 기본값 "에이전트 갱신(인계)").
-  - 세션 열기: 사용자가 이미 "여기서 계속"이라고 했으면 열지 않고 이 세션에서 이어 간다. 아니면 `mcp__ccd_session__start_session`(initiation `"user_asked"`, context `"fresh"`, use_worktree `false`)으로 연다. 브리프에는 세 가지만 적는다: 규칙 카드 `.claude/skills/shorts/references/rules-card.md`와 그 단계의 흐름 파일(`.claude/skills/shorts/flows/<흐름>.md`)만 읽고(SKILL.md 전체는 읽지 않는다, addressbar-7 회고) `/shorts`(6 → 7이면 `/shorts complete`) 흐름을 따를 것, 상태 기록 `.scratch/shorts-active.json`과 쇼츠 명세 `.scratch/<영상 이름>/spec.md`의 위치(동시 진행 중인 편이면 `active.py`에 `--video <영상 이름>`을 붙일 것), `<영상>/handoff-notes/`의 위치.
+  - 넘기기 전에: 승인과 그 자리에서 말로 정한 것을 모두 `## 의견 목록`에 적고, `active.py stage`로 단계를 넘기고, 돌고 있는 에이전트가 있으면 마치게 한다. 다음 세션이 알아야 할 것 중 명세에 없는 것(진행 중인 일, 알려진 문제)은 `<영상>/handoff-notes/session.md`에 적는다. 이 파일은 지금 상태만 담고 넘길 때마다 새로 쓴다(옛 내용을 `session-log.md`로 옮기는 법과 형식은 제작 기본값 "에이전트 갱신(인계)").
+  - 세션 열기: 사용자가 이미 "여기서 계속"이라고 했으면 열지 않고 이 세션에서 이어 간다. 아니면 `mcp__ccd_session__start_session`(initiation `"user_asked"`, context `"fresh"`, use_worktree `false`)으로 연다. 브리프에는 세 가지만 적는다: 규칙 카드 `.claude/skills/shorts/references/rules-card.md`와 그 단계의 흐름 파일(`.claude/skills/shorts/flows/<흐름>.md`)만 읽고(SKILL.md 전체는 읽지 않는다, addressbar-7 회고) `/shorts`(6 → 7이면 `/shorts complete`) 흐름을 따를 것, 상태 기록 `.scratch/shorts-active.json`과 쇼츠 명세 `.scratch/<영상 이름>/spec.md`의 위치(동시 진행 중인 편이면 `active.py`에 `--video <영상 이름>`을 붙일 것), 인계 메모 `<영상>/handoff-notes/session.md`의 위치.
   - 알림 한 줄: "<번호>. <단계 이름>은 [<세션 제목>](#local_<id>)에서 이어 갑니다. 여기서 이어 하려면 '여기서 계속'이라고 해 주세요." 그리고 이 세션에서는 다음 단계를 시작하지 않는다. 사용자가 여기서 계속하자고 하면 연 세션을 `mcp__ccd_session_mgmt__stop_session`으로 멈추고 이 세션에서 이어 간다.
   - `mcp__ccd_session__start_session`이 없으면 Orca 앞에서 돌고 있는 것이다. "못 연다"고 하지 말고 `orca agent launch --agent claude --surface chat --prompt "<브리프>" --json`으로 같은 브리프의 새 채팅을 연다(작업 폴더는 지금 폴더). 결과의 세션 id로 알림 한 줄을 쓰고, "여기서 계속"이면 그 채팅은 사용자가 닫게 알린다.
   - 둘 다 없거나 거절되면(앱 밖 터미널 등) 알림 대신 "새 세션을 열고 `/shorts`(6 → 7이면 `/shorts complete`)를 입력하면 <번호>. <단계 이름>부터 이어 갑니다"라고 안내한다.
-  - 이어 받는 세션은 규칙 카드(`references/rules-card.md`), 상태 기록, 쇼츠 명세(기획안, 의견 목록), `<영상>/handoff-notes/`의 마지막 절을 읽고 그 단계의 흐름부터 한다(덜 읽기는 아래 "시작하기 전에", 인계 메모를 믿는 범위는 제작 기본값 "에이전트 갱신(인계)").
+  - 이어 받는 세션은 규칙 카드(`references/rules-card.md`), 상태 기록, 쇼츠 명세(기획안, 의견 목록), 인계 메모 `<영상>/handoff-notes/session.md`를 읽고 그 단계의 흐름부터 한다(덜 읽기는 아래 "시작하기 전에", 인계 메모를 믿는 범위는 제작 기본값 "에이전트 갱신(인계)").
 - **판 수 한도**(하나씩 고치다 퇴짜와 대기가 되풀이되지 않게): 같은 것(대본 예시, 곡, 캐릭터·화풍)을 사용자에게 세 번째로 다시 보이게 되면 하나를 또 고치지 않는다. 지금까지 퇴짜의 공통 까닭을 한 줄로 적고, 그 까닭을 피한 후보 3개를 한 번에 나란히 낸다. 판마다 `pace.py start "<무엇> <n>판" --kind <종류>`로 적어 REPEAT 경고가 뜨게 한다.
 - **속도 감시**: 기준은 일 하나 5분이다(2026-11-11 사용자: AI가 한 작업을 5분 넘게 잡고 있으면 즉시 더 빠른 방법으로). 장부는 `.claude/skills/shorts/scripts/pace.py`(`.scratch/<영상>/pace.jsonl`).
-  - 장부는 1단계 첫 일부터 쓴다(transaction은 7단계 직전에야 켜져 7시간 40분 중 16분만 남았다). 사용자를 기다리는 동안은 장부에 넣지 않는다.
-  - 일을 시작할 때 `pace.py start "<일>" --kind <종류>`(종류는 `FIX`의 키). 2분 넘을 일이면 `pace.py alarm`을 백그라운드로 켠다.
-  - 끝나면 `pace.py end ["메모"]`.
+  - 단계별 시간은 손으로 적지 않는다: `active.py stage`를 부를 때마다 장부에 stage 줄이 저절로 적히고 `pace.py report`의 "단계 경과"가 보여 준다(transaction은 장부가 7단계 직전에야 켜져 7시간 40분 중 16분만 남았다). 1단계는 stage 줄이 없어 단계 경과에 나오지 않고, 게시 완료(10) 뒤로는 재지 않는다.
+  - 5분을 넘을 것 같은 일 하나를 잴 때만 `pace.py start "<일>" --kind <종류>`(종류는 `FIX`의 키)로 시작해 `pace.py alarm`을 백그라운드로 켜고, 끝나면 `pace.py end ["메모"]`. `alarm`과 `check`는 이렇게 `start`한 일만 본다. 사용자를 기다리는 동안은 `start`하지 않는다.
   - 알람이 끝났다는 알림이나 `pace.py check`의 `!!`가 뜨면 그 줄의 "바로 바꿀 것"으로 즉시 방법을 바꾸고 사용자에게 한 줄 알린다(하던 긴 명령은 백그라운드로 넘기거나 멈춘다).
   - "바로 바꿀 것"을 이미 하고 있었다면 맞는 해결이 없는 것이다. "이미 적용됨"으로 넘기지 말고 그 일의 로그에서 느린 원인(경고, 대체 동작, 같이 도는 일)을 찾아 바꾼다(2026-11-11 transaction: 렌더 알람을 넘겨 사용자가 먼저 짚음).
   - 같은 `!!`가 두 번이거나 맞는 해결이 없으면 `pace-watcher` 에이전트(`.claude/agents/pace-watcher.md`)를 effort medium으로 백그라운드에 띄운다. 결과의 "Claude가 바로 바꿀 것"은 적용하고, "사용자 판단이 필요한 것"은 번호 질문으로 묻고, "FIX에 올릴 줄"은 `pace.py`의 `FIX`에 더한다.
@@ -35,7 +34,7 @@ argument-hint: "[주제 | complete | review]"
   - 사용자 몫 앞당기기: 사용자가 보고 답할 것을 그리는 시간에 맞춰 낸다. 3단계는 곡 받기, 5단계는 게시 정보 초안(`publish.draft.json`, complete.md C2 형식)과 썸네일 시안이다. 여기서 받은 의견은 `## 의견 목록`에 적고 7단계 초안에 반영한다(게시 "네"는 7단계 그대로).
   - 지난 영상 눈길 지표 회고: 아직 안 한 지난 영상이 있으면 그리는 동안 [flows/review.md](flows/review.md) "눈길 지표 회고"를 한다. 숫자는 Claude가 미리 모으고 사용자는 답만 한다.
   - 채우는 일은 영상에 관련된 것만이다. 다음 주제를 미리 정하거나 고정 댓글 질문을 만드는 일은 하지 않는다(2026-11-11 사용자).
-- **번호 질문**: 그릴링 밖에서 사용자에게 고를 것이 여럿이면 번호를 붙이고 번호마다 추천을 적는다. 사용자가 답하지 않은 번호는 추천대로 정한 것으로 보고, 그렇게 정했다고 한 줄로 알린다. 파일 내려받기처럼 사용자의 "네"가 있어야 하는 일은 번호 질문에 넣지 않고 따로 묻고, 답이 없으면 하지 않는다(보관함 곡 예외는 [flows/start.md](flows/start.md) S5 "곡 추천" 6).
+- **번호 질문**: 그릴링 밖에서 사용자에게 고를 것이 여럿이면 번호를 붙이고 번호마다 추천을 적는다. 사용자가 답하지 않은 번호는 추천대로 정한 것으로 보고, 그렇게 정했다고 한 줄로 알린다. 파일 내려받기처럼 사용자의 "네"가 있어야 하는 일은 번호 질문에 넣지 않고 따로 묻고, 답이 없으면 하지 않는다(보관함 곡 예외는 [flows/start-plan.md](flows/start-plan.md) S5 "곡 추천" 6).
 - **사용자 할 일은 한 단계씩**: 사용자가 손으로 할 일(곡 받기 등)은 한 번에 한 단계만 알려 주고, 사용자가 끝났다고 하면 다음 단계를 알려 준다.
 - **보이기 전 점검**: 러프·시안·애니메틱을 사용자에게 보이기 전에, 만든 에이전트가 아닌 검토 에이전트 하나(effort `medium`)가 점검표 `doodles/checklist.md`의 해당 절로 먼저 본다. 검토 에이전트에게는 보일 것(이미지 경로, 움직임 계획, snapshot, 장면 파일)과 절 이름만 준다. 걸린 줄은 고친 뒤 보이고, 고친 것을 한 줄로 알린다. 고치지 못한 줄은 까닭과 함께 알린다. proxy-shorts에서는 점검으로 잡을 수 있던 것(적힌 기준을 어긴 첫 시안, 9초 그림 순서, 정적인 화면, 무서운 가면)이 그대로 사용자에게 갔다.
   - 이것은 **렌더 전 점검**(점검표 "미리보기" 절, complete C1에서 검사와 함께 한 번)과 다른 일이다. **미리보기(5·6단계)는 점검하지 않는다**(원본은 제작 기본값 "검사와 점검". 어긴 적 있음, 훅 `check_guard.py`가 막음).
@@ -55,7 +54,7 @@ argument-hint: "[주제 | complete | review]"
 | `$ARGUMENTS`가 비어 있음 | 상태 보기 | [flows/status.md](flows/status.md) |
 | `$ARGUMENTS`가 `complete` | 완성과 게시 | [flows/complete.md](flows/complete.md) |
 | `$ARGUMENTS`가 `review`(뒤에 영상 이름이 올 수 있음), 또는 사용자가 "회고하자" | 제작 회고·눈길 지표 회고 | [flows/review.md](flows/review.md) |
-| 그 밖 (주제) | 주제로 시작 | [flows/start.md](flows/start.md) S1~S4 → [flows/grill.md](flows/grill.md) → start.md S5~S6, 4단계부터 [flows/make.md](flows/make.md) |
+| 그 밖 (주제) | 주제로 시작 | [flows/start.md](flows/start.md) S1~S4 → [flows/grill.md](flows/grill.md) → S5 대본판 [flows/start-plan.md](flows/start-plan.md) → S5 러프판과 승인 [flows/start-rough.md](flows/start-rough.md) → S6 [flows/start-record.md](flows/start-record.md), 4단계부터 [flows/make.md](flows/make.md) |
 
 한 흐름이 다른 흐름으로 넘기면 그 흐름 파일도 Read 한다.
 
@@ -70,7 +69,7 @@ HyperFrames 공식 스킬(컴포지션 규칙, CLI)과 claude.ai 플러그인 �
 - **상태 기록** `.scratch/shorts-active.json`: 진행 중 쇼츠 이름과 단계 번호, 동시 진행 목록(편마다 이름과 단계 번호), 보류한 쇼츠 이름들.
 - **쇼츠 명세** `.scratch/<영상 이름>/spec.md`: 첫 줄 `Stage: <번호>. <단계 이름>`, 그 아래 `## 기획안`, `## 의견 목록`, `## Comments`.
 
-두 곳은 손으로 고치지 않고 도우미로만 바꾼다. 도우미가 둘을 함께 바꾼다(사용법은 `.claude/skills/shorts/scripts/active.py` 첫 주석).
+두 곳은 손으로 고치지 않고 도우미로만 바꾼다. 도우미가 둘을 함께 바꾼다(사용법은 `.claude/skills/shorts/scripts/active.py` 첫 주석). `stage`가 `!! 템플릿과 다름: <파일> (<n>줄)`을 찍으면(막지는 않는다) 그 영상의 공통 스크립트를 `shorts-template`의 것과 견준다: 템플릿 수정이 빠졌으면 템플릿에서 가져오고, 영상 쪽이 앞섰으면 템플릿에 올릴지 본다.
 
 ```bash
 python .claude/skills/shorts/scripts/active.py show | start <영상 이름> | stage <번호|이름> | hold
@@ -80,9 +79,9 @@ python .claude/skills/shorts/scripts/active.py show | start <영상 이름> | st
 
 | 번호 | 단계 | 기다리는 것 | 다음 할 일 | 흐름 |
 |---|---|---|---|---|
-| 1 | 기획 | 사용자 답·Claude | 그릴링으로 묻고, 기획안(제작 설계)의 대본판을 쓴다 | grill, start S5 |
-| 2 | 기획안 승인 대기 | 사용자 답·승인 | 대본판 의견을 반영하고, 대본이 확인되면 러프 2~3개로 러프판을 보여 러프 고르기와 승인을 받는다 | start S5 |
-| 3 | 곡 받기와 녹음 | 사용자 "받았어"·녹음 "네" | 곡 받기, 녹음, 낙서 그리기를 동시에 진행하고 타격점을 잰다. 녹음은 녹음 문턱(start S6) 뒤에 보낸다 | start S6, make M1 |
+| 1 | 기획 | 사용자 답·Claude | 그릴링으로 묻고, 기획안(제작 설계)의 대본판을 쓴다 | grill, start-plan S5 |
+| 2 | 기획안 승인 대기 | 사용자 답·승인 | 대본판 의견을 반영하고, 대본이 확인되면 러프 2~3개로 러프판을 보여 러프 고르기와 승인을 받는다 | start-plan S5(대본판 의견), start-rough S5(러프판과 승인) |
+| 3 | 곡 받기와 녹음 | 사용자 "받았어"·녹음 "네" | 곡 받기, 녹음, 낙서 그리기를 동시에 진행하고 타격점을 잰다. 녹음은 녹음 문턱(start-record S6) 뒤에 보낸다 | start-record S6, make M1 |
 | 4 | 애니메틱 연출 확인 | Claude(기다리지 않음) | 움직임 표와 애니메틱을 만들어 점검하고 보인 뒤 바로 제작으로 넘어간다. 오는 연출 의견은 표 값으로 반영한다 | make M2 |
 | 5 | 제작 | Claude | 레이어별로 나눠 만들고 루트에 통합한다. 묻지 않는다 | make M3 |
 | 6 | 미리보기 | 사용자 의견 | 끝까지 본 뒤의 시각 목록 의견을 장면별로 나눠 동시에 렌더 없이 고친다. 다 보면 `/shorts complete` | make M4 |
@@ -99,7 +98,7 @@ python .claude/skills/shorts/scripts/active.py show | start <영상 이름> | st
 |---|---|---|---|
 | 깐깐한 시청자 | 시청자가 얻는 것, 검색 설명과의 차이, 직접 겪은 경험을 파고든다 | 질문 3개까지 | 핵심 질문 1개 |
 | 시리즈 편집자 | summary.md로 지난 영상보다 나아질 점, 시리즈 속 자리, 새 각도를 정하고 방향을 확인받는다 | 질문 3개까지 | 건너뜀 |
-| 제작 설계 | 기획안(start S5)에 문장별 초, 훅/본론/마무리 구간과 음악, 썸네일의 표정·포즈·문구를 담는다 | 함 | 함 |
+| 제작 설계 | 기획안(start-plan S5)에 문장별 초, 훅/본론/마무리 구간과 음악, 썸네일의 표정·포즈·문구를 담는다 | 함 | 함 |
 | 회고 | 올린 뒤 만드는 과정을 돌아보고 기록 파일을 추린다([flows/review.md](flows/review.md)) | "회고하자" 또는 `/shorts review` | 같음 |
 
 - 모드는 그릴링 첫 질문에서 고른다. 빠른 모드는 가벼운 주제나 시간이 없을 때 쓴다.
@@ -124,7 +123,7 @@ python .claude/skills/shorts/scripts/active.py show | start <영상 이름> | st
 2. 분류해서 한 곳에만 둔다: 명령·도구 입력으로 기계가 판별되면 **훅**(`.claude/hooks/`), 아니면 **규칙 카드** `references/rules-card.md`(15줄 한도, 하나 넣으면 하나 빼거나 합친다), 아니면 문서의 한 절(제작 기본값·흐름 파일). 다른 곳에는 가리키기만 쓴다.
 3. 장부에 같은 규칙이 두 번이면 반드시 훅이나 카드로 올리고 `rule_log.py raise "<규칙>" "<hook:이름|card|doc>" "<한 줄>"`을 남긴다(집계는 그 뒤부터 다시 센다). 카드에서 뺄 줄은 장부에서 가장 덜 어긴 것.
 4. 무엇을 어디에 뒀는지 사용자에게 한 줄로 알린다.
-5. 크기 상한: 제작 기본값·start.md 32KB, SKILL.md·make.md 24KB. 넘은 파일에 한 줄을 넣으면 한 줄을 뺀다(합치거나 원본을 가리키기로).
+5. 크기 상한: 제작 기본값 32KB, SKILL.md·make.md·`start-*.md` 24KB. 넘은 파일에 한 줄을 넣으면 한 줄을 뺀다(합치거나 원본을 가리키기로).
 
 집계는 회고 없이도 자동이다: `.claude/hooks/rule_audit.py`가 새 세션 시작(SessionStart 훅)과 게시 완료(`active.py`가 10단계로 넘길 때)에 장부와 대화 기록을 세어 `.scratch/rule-stats.md`에 쓰고, 같은 규칙이 두 번이면 올리자는 알림을, 게시 완료 3편 동안 위반 0인 규칙은 빼자는 알림을 띄운다. 올리자는 알림이면 위 3을 하고, 빼자는 알림이면 사용자에게 빼거나 합치자고 제안한다(남기면 `rule_log.py raise "<규칙>" keep "<까닭>"`).
 
@@ -142,6 +141,6 @@ python .claude/skills/shorts/scripts/active.py show | start <영상 이름> | st
 
 | 파일 | 담는 것 | 읽는 때 |
 |---|---|---|
-| [summary.md](references/summary.md) | 나레이션 속도(1초당 글자 수), 교훈, 추세, 최근 3개 영상 한 줄 요약, 다룬 주제, 다음 편 후보. 50줄 안 | 그릴링 시리즈 편집자, 기획안(start S5) |
+| [summary.md](references/summary.md) | 나레이션 속도(1초당 글자 수), 교훈, 추세, 최근 3개 영상 한 줄 요약, 다룬 주제, 다음 편 후보. 50줄 안 | 그릴링 시리즈 편집자, 기획안(start-plan S5) |
 | [history.md](references/history.md) | 영상별 상세 회고 | 평소엔 읽지 않는다. 시리즈 편집자가 같거나 비슷한 주제를 summary.md에서 찾았을 때만 그 키워드로 검색해 그 부분만 읽는다 |
 | [character.md](references/character.md) | 캐릭터(주인공 사물)의 통한 생김새·색·표정·포즈. 고정 캐릭터가 아니라 연작마다 새로 만드는 캐릭터의 출발점(같은 연작 안에서는 다시 쓴다) | 기획안 러프 전. 러프를 고른 뒤와 회고 때 고친다 |

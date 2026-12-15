@@ -294,5 +294,52 @@ class ActiveTest(unittest.TestCase):
         self.assertEqual(active.rule_audit_summary(self.root, wait=0.5), "")
 
 
+    def _common(self, folder, rel, text, newline="\n"):
+        path = self.root / folder / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.replace("\n", newline).encode("utf-8"))
+
+    def test_stage_warns_about_common_scripts_that_differ_from_the_template(self):
+        active.start(self.root, "xss-1-shorts")
+        for folder in ("shorts-template", "xss-1-shorts"):
+            self._common(folder, "compositions/keys.py", "a = 1\nb = 2\nc = 3\n")
+            self._common(folder, "narration/build.py", "x = 1\n")
+            self._common(folder, "compositions/make_scene_a.py", "scene = 'a'\n")
+            self._common(folder, "thumbnail/test_thumbnail.py", "t = 1\n")
+        self._common("xss-1-shorts", "narration/build.py", "x = 1\n", newline="\r\n")      # 줄바꿈만 다름
+        self._common("xss-1-shorts", "compositions/hero.py", "hero = 1\n")                  # 템플릿에 없는 파일
+        self._common("shorts-template", "narration/music.py", "m = 1\n")                    # 영상에 없는 파일
+        self.assertEqual(self._cli("stage", "4"), (0, ""))
+        self._common("shorts-template", "compositions/keys.py", "a = 1\nb = 20\nc = 3\nd = 4\n")  # 템플릿만 고침
+        self._common("xss-1-shorts", "compositions/make_scene_a.py", "scene = 'hook'\n")    # 영상마다 다시 쓰는 파일
+        self._common("xss-1-shorts", "thumbnail/test_thumbnail.py", "t = 2\n")              # 테스트는 보지 않는다
+        code, out = self._cli("stage", "5")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines(), ["!! 템플릿과 다름: compositions/keys.py (2줄) — 템플릿 수정이 빠졌는지 본다"])
+        self.assertEqual(active.show(self.root)["stage"], 5)                                # 막지 않는다
+
+    def test_stage_is_quiet_without_a_video_folder_and_when_publishing(self):
+        active.start(self.root, "xss-1-shorts")
+        self._common("shorts-template", "compositions/keys.py", "a = 1\n")
+        self.assertEqual(self._cli("stage", "2"), (0, ""))                                  # 영상 폴더가 아직 없다
+        self._common("xss-1-shorts", "compositions/keys.py", "a = 2\n")
+        self._summary("xss-1")
+        self.assertEqual(self._cli("stage", "10"), (0, ""))                                 # 게시가 끝난 단계
+
+    def test_cli_stage_appends_a_stage_line_to_the_pace_ledger(self):
+        import json
+        active.start(self.root, "xss-1-shorts")
+        active.start(self.root, "xss-2-shorts", parallel=True)
+        ledger = self.root / ".scratch" / "xss-2-shorts" / "pace.jsonl"
+        self.assertFalse(ledger.exists())
+        self._cli("stage", "3", "--video", "xss-2-shorts")
+        self._cli("stage", "제작", "--video", "xss-2-shorts")
+        self.assertNotEqual(self._cli("stage", "11", "--video", "xss-2-shorts")[0], 0)      # 없는 단계는 적지 않는다
+        recs = [json.loads(ln) for ln in ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(r["ev"], r["stage"]) for r in recs], [("stage", 3), ("stage", 5)])
+        self.assertTrue(all(isinstance(r["t"], float) for r in recs))
+        self.assertFalse((self.root / ".scratch" / "xss-1-shorts" / "pace.jsonl").exists())  # 다른 영상 장부는 그대로
+
+
 if __name__ == "__main__":
     unittest.main()

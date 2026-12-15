@@ -43,7 +43,7 @@
 
 1. **다시 쓸 렌더인지 본다.** `renders/final.mp4`가 있고 아래 명령이 아무것도 찍지 않으면 2~5를 건너뛰고 6으로 간다.
    `find <영상> -type f -newer <영상>/renders/final.mp4 -not -path '*/renders/*' -not -path '*/node_modules/*' -not -path '*/.harness/*' -not -path '*/handoff-notes/*' -not -name 'publish*.json'`
-2. **check**: 전체 검사 `python .claude/skills/shorts/scripts/check_parallel.py <영상> --full --parts 6`(동시 수와 까닭은 제작 기본값 "검사와 점검"의 렌더 직전 줄). 오류 0.
+2. **check**: 전체 검사 `python .claude/skills/shorts/scripts/check_parallel.py <영상> --full --parts 6`(동시 수와 까닭은 제작 기본값 "검사와 점검"의 렌더 직전 줄). 썸네일도 여기서 본다: `thumbnail/thumb.png`가 없으면 프레임 검사 전에 멈추고, 썸네일 규칙 테스트가 실패하면 끝에 실패한다. 오류 0.
 3. **연락 시트**: `npx hyperframes snapshot --at <시각들>`로 장면마다 핵심 순간과 `music.hits` 시각을 8~12장 찍고 모두 Read 한다. 볼 것: 잘린 글자, 쇼츠 안전 영역(하단 1/4, 오른쪽 120px) 침범, 낙서 스토리보드 칸과 다른 낙서, 빈 화면, 엔딩 로고. 같은 snapshot을 검토 에이전트 하나(effort `medium`)에게 점검표 `doodles/checklist.md` "미리보기" 절로 2와 동시에 보인다(브리프에 영상 이름을 넣는다, 제작 동안 미뤄 둔 점검을 여기서 한 번). 같은 검토 에이전트가 "피드에서 처음 만난, 프로그래밍을 거의 모르는 시청자"로서 **넘길 시각 예측**도 낸다: 넘길 것 같은 시각 세 곳(분:초와 까닭 한 줄)과 10초에 남을 비율. 명세 `## 의견 목록`에 `- <날짜> 넘길 시각 예측: <시각 셋>, 10초 <n>%`로 적는다(맞음의 기준과 견주는 때는 제작 기본값 "눈길 지표와 회고"). 예측만으로 영상을 고치지 않는다. 문제가 있으면 [make.md](make.md) M4처럼 렌더 없이 고치고 2부터 다시 한다. 취향이 걸린 것만 사용자에게 번호 질문으로 묻는다. 7단계에 머문다.
 4. **렌더**: 시작 시각을 적어 두고 `<영상>`에서 `npx --yes hyperframes@0.8.209 render --quality delivery -o renders/final.mp4`를 백그라운드로 돌린다(Bash `run_in_background`, 또는 effort `low` 에이전트).
 5. **새 파일인지와 음량**: `renders/final.mp4`의 수정 시각이 4의 시작 시각보다 뒤다. `ffprobe`로 1080x1920과 길이를 본다. `ffmpeg -i <영상>/renders/final.mp4 -af ebur128 -f null -`의 통합 음량(I)이 약 −16 LUFS(±1 LU)다. 벗어나면 측정값과 함께 알리고 고친 뒤 다시 렌더한다.

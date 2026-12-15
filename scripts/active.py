@@ -26,7 +26,15 @@ stage로 10. 게시 완료가 되면 규칙 집계(.claude/hooks/rule_audit.py)�
 집계가 없거나 실패·시간 초과여도 단계 바꾸기는 그대로다(절차 원본: SKILL.md "규칙이 안 지켜질 때").
 여러 세션이 거의 동시에 고쳐도 다른 편 기록이 날아가지 않게, 고치기는 잠금 파일(.scratch/shorts-active.lock) 안에서
 읽고-고치고-쓰기를 한 번에 하고, 쓰기는 임시 파일을 만든 뒤 원자적으로 바꿔 끼운다.
+stage 명령은 단계를 바꾼 뒤 두 가지를 더 한다(둘 다 단계 바꾸기를 막지 않고 종료 코드도 그대로다).
+- 속도 장부(.scratch/<영상>/pace.jsonl)에 {"t": <epoch>, "ev": "stage", "stage": <번호>} 한 줄을 덧붙인다
+  (pace.py report가 단계별 경과로 읽는다. 손으로 부르는 pace.py start/end가 끊겨도 단계 시간은 남는다).
+- 10. 게시 완료가 아니면, 영상 폴더의 공통 스크립트(COMMON_DIRS의 .py 가운데 템플릿에도 있는 것, 테스트와
+  PER_VIDEO 제외)를 shorts-template과 견주어(줄바꿈 CRLF/LF 차이는 무시) 다른 파일마다
+  "!! 템플릿과 다름: <파일> (<n>줄) — 템플릿 수정이 빠졌는지 본다"를 찍는다(2026-12-15 회고: 템플릿의 keys.py·build.py
+  수정이 진행 중이던 spring-security-1-shorts 복사본에 빠져 있었다).
 """
+import difflib
 import json
 import os
 import re
@@ -59,6 +67,9 @@ RULE_AUDIT_WAIT = 120  # 규칙 집계를 기다리는 최대 시간(초)
 RULE_STATS = ".scratch/rule-stats.md"
 README = Path("shorts-template") / "README.md"  # PY 경로의 원본(프로젝트 루트 기준)
 PY_LINE = re.compile(r"`PY`는 `([^`]+)`")
+TEMPLATE = "shorts-template"
+COMMON_DIRS = ("compositions", "narration", "thumbnail")  # 이 안의 .py는 영상마다 값을 바꾸지 않는 공통 스크립트다
+PER_VIDEO = {"compositions/make_scene_a.py"}              # 예외: 영상마다 다시 쓰는 파일(hero.py·props.py는 템플릿에 없다)
 
 
 class ActiveError(Exception):
@@ -255,6 +266,37 @@ def set_stage(root, stage, video=None):
         _write_spec_stage(root, entry["name"], number)
 
 
+def log_stage(root, name, number, now=None):
+    """속도 장부에 단계가 바뀐 시각을 덧붙인다(pace.py report의 단계별 경과)."""
+    path = Path(root) / ".scratch" / name / "pace.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"t": time.time() if now is None else now, "ev": "stage", "stage": number}) + "\n")
+
+
+def _lines(path):
+    return path.read_text(encoding="utf-8", errors="replace").splitlines()  # splitlines: CRLF/LF 차이는 사라진다
+
+
+def template_diffs(root, name):
+    """[(파일, 다른 줄 수)]: 영상 폴더의 공통 스크립트 가운데 템플릿과 내용이 다른 것. 영상 폴더가 없으면 빈 목록."""
+    template, video = Path(root) / TEMPLATE, Path(root) / name
+    out = []
+    if not video.is_dir() or video == template:
+        return out
+    for folder in COMMON_DIRS:
+        for src in sorted((template / folder).glob("*.py")):
+            rel = f"{folder}/{src.name}"
+            if src.name.startswith("test_") or rel in PER_VIDEO or not (video / rel).is_file():
+                continue
+            a, b = _lines(src), _lines(video / rel)
+            if a == b:
+                continue
+            codes = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+            out.append((rel, sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in codes if tag != "equal")))
+    return out
+
+
 def rule_audit_summary(root=ROOT, wait=RULE_AUDIT_WAIT):
     """규칙 집계 요약·알림. 스크립트가 없거나 실패·시간 초과면 빈 문자열(단계 바꾸기와 무관)."""
     script = Path(root) / RULE_AUDIT
@@ -339,6 +381,11 @@ def main(argv):
                             print(f"- {problem}", file=sys.stderr)
                         return 1
             set_stage(ROOT, args[0], video)
+            current = show(ROOT, video)
+            log_stage(ROOT, current["name"], current["stage"])
+            if not publishing:
+                for rel, count in template_diffs(ROOT, current["name"]):
+                    print(f"!! 템플릿과 다름: {rel} ({count}줄) — 템플릿 수정이 빠졌는지 본다")
             if publishing:
                 line = rule_alert_line(rule_audit_summary(ROOT))  # 집계 파일 갱신은 rule_audit.py가 한다
                 if line:

@@ -8,6 +8,7 @@
     python .claude/skills/shorts/scripts/pace.py end ["메모"]                 # 가장 최근에 시작한 일 끝(알람도 조용히 끝난다)
     python .claude/skills/shorts/scripts/pace.py check                       # 5분 넘은 일·되풀이: "!!" 줄 + 바로 바꿀 것. 있으면 종료 코드 2
     python .claude/skills/shorts/scripts/pace.py report                      # 단계별·종류별 시간, 느린 일 다섯(회고용)
+                                                                             # + 단계 경과: active.py stage가 남긴 stage 줄
     python .claude/skills/shorts/scripts/pace.py check --video xss-2-shorts  # 예: 동시 진행 중인 그 편의 장부만
 
 기준은 하나다: 일 하나가 LIMIT(5분)를 넘기면 느린 것. 그 순간(알람이 끝났다는 알림, 또는 check의 "!!") Claude는 그 줄의
@@ -15,6 +16,9 @@
 나눠 다시 맡긴다. 같은 "!!"가 두 번이거나 바로 바꿀 것이 맞지 않으면 감시 에이전트(.claude/agents/pace-watcher.md)를
 띄워 원인을 분석한다(SKILL.md "속도 감시"). 새로 찾은 원인과 해결은 아래 FIX에 올린다(다음부터 즉시 바꾸기).
 단계 목표(STAGE_BUDGET, 합 60분)는 회고와 감시 에이전트가 보는 참고값이다.
+active.py stage는 단계를 바꿀 때마다 장부에 {"t", "ev": "stage", "stage"} 줄을 덧붙인다(start/end를 손으로 부르지 않아도
+남는다). report는 그 줄부터 다음 stage 줄까지를 그 단계의 경과로 보여 준다. 사용자를 기다린 시간이 들어 있어 start~end
+합(Claude가 일한 시간)과는 다른 수다. 1단계는 stage 줄이 없어(active.py start로 시작) 경과에 나오지 않는다.
 """
 import argparse
 import json
@@ -46,7 +50,7 @@ FIX = {
     "명령": "2분 넘는 명령은 백그라운드로 돌리고 기다리는 동안 다른 일을 한다",
     "썸네일": "썸네일은 make_thumbnail.py 한 번, 시안은 --out drafts로 한 장씩. 기준 테스트로 확인",
     # 2026-11-11 transaction-shorts 회고(7.7시간): 시간은 일 하나보다 '판'(같은 것을 다시 보이기)에서 샜다.
-    "곡": "곡은 하나씩 맞추지 말고 맞는 후보(1~3곡)를 '개념의 특성 = 곡의 짜임' 한 줄씩과 함께 기획안에서 20~30초 샘플로 한 번에 들려주고 고르게 한다(start.md S5 '곡 추천'). 고른 곡만 대본 길이에 맞춘다",
+    "곡": "곡은 하나씩 맞추지 말고 맞는 후보(1~3곡)를 '개념의 특성 = 곡의 짜임' 한 줄씩과 함께 기획안에서 20~30초 샘플로 한 번에 들려주고 고르게 한다(start-plan.md '곡 추천'). 고른 곡만 대본 길이에 맞춘다",
     "시안": "시안이 두 번 퇴짜면 같은 축으로 또 그리지 말고, 지난 쇼츠 문법(주인공 사물 가운데 크게)과 사물·성격·화풍 축을 나눈 후보 3개를 한 장에 나란히 낸다",
     "깜빡임": "눈으로 찾지 말고 상태가 바뀌는 시각마다 앞뒤 0.1초 snapshot을 한 번에 찍어 비교한다. 고친 뒤엔 그 시각들만 다시 찍는다",
 }
@@ -125,6 +129,16 @@ def spans(recs, now=None):
     return out
 
 
+def stage_spans(recs, now=None):
+    """[(단계, 분, 끝났나)]: stage 줄부터 다음 stage 줄까지. 마지막 줄은 지금까지(게시 완료면 없음)."""
+    now = time.time() if now is None else now
+    marks = [r for r in recs if r["ev"] == "stage"]
+    out = [(a["stage"], (b["t"] - a["t"]) / 60, True) for a, b in zip(marks, marks[1:])]
+    if marks and marks[-1]["stage"] != len(active.STAGES):
+        out.append((marks[-1]["stage"], (now - marks[-1]["t"]) / 60, False))
+    return out
+
+
 def check(root=ROOT, now=None, video=None):
     """기준을 넘은 것마다 "!!" 줄(바로 바꿀 것 포함). 없으면 빈 목록."""
     path, cur = _ledger(root, video)
@@ -163,7 +177,8 @@ def alarm(root=ROOT, poll=POLL, clock=time.time, sleep=time.sleep, video=None):
 
 def report(root=ROOT, now=None, video=None):
     path, cur = _ledger(root, video)
-    sp = spans(_read(path), now)
+    recs = _read(path)
+    sp = spans(recs, now)
     lines = [f"{cur['name']} 속도 (목표 {TOTAL}분)"]
     by_stage, by_kind = {}, {}
     for step, kind, stage, m, done in sp:
@@ -174,6 +189,17 @@ def report(root=ROOT, now=None, video=None):
     lines.append("  종류: " + ", ".join(f"{k} {m:.1f}분" for k, m in sorted(by_kind.items(), key=lambda x: -x[1])))
     lines.append("  느린 일: " + "; ".join(f"{s}({k}) {m:.1f}분" for s, k, _, m, _ in sorted(sp, key=lambda x: -x[3])[:5]))
     lines.append(f"  합계 {sum(by_stage.values()):.1f}분")
+    elapsed = stage_spans(recs, now)
+    if elapsed:
+        total, open_stage = {}, None
+        for stage, m, done in elapsed:
+            total[stage] = total.get(stage, 0) + m
+            open_stage = open_stage if done else stage
+        lines.append("  단계 경과(active.py stage 줄, 기다린 시간 포함):")
+        for stage, m in sorted(total.items()):
+            lines.append(f"    {stage}단계 {active.STAGES[stage - 1]} {m:.1f}분{'(진행 중)' if stage == open_stage else ''}"
+                         f" / 목표 {STAGE_BUDGET.get(stage, '-')}분")
+        lines.append(f"    경과 합계 {sum(total.values()):.1f}분 / 목표 {TOTAL}분")
     return lines
 
 

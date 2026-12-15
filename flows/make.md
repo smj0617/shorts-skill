@@ -25,7 +25,7 @@ M1 완료: 시트 PNG를 Read 해서 봤고, 장면 칸 수가 기획안 장면 
 
 ## M2 — 애니메틱으로 연출 확인 (단계 4, 기다리지 않음)
 
-S6이 끝나면 녹음 시각(`narration/timing.json`)과 곡(`assets/bgm.mp3`)이 있다. 이것으로 칸마다 움직임 계획을 쓰고, 움직임 표로 옮겨 애니메틱(거친 미리보기)을 만든다. 정지 시트로는 클로즈업 크기, 주인공이 나오는 때, 되감기 세기가 안 보인다(transaction-shorts).
+S6([start-record.md](start-record.md))이 끝나면 녹음 시각(`narration/timing.json`)과 곡(`assets/bgm.mp3`)이 있다. 이것으로 칸마다 움직임 계획을 쓰고, 움직임 표로 옮겨 애니메틱(거친 미리보기)을 만든다. 정지 시트로는 클로즈업 크기, 주인공이 나오는 때, 되감기 세기가 안 보인다(transaction-shorts).
 
 1. **움직임 계획.** 장면 목록의 장면 칸마다 `motion` 한 줄을 적는다: `<cue 시각>초 "<말>" · <음악 세기> · <무엇이 어떻게 움직이는지> — <왜>`.
    - cue 시각: 그 칸 낙서의 `cue` 말이 나오는 영상 초. `compositions/scene_kit.py`의 `at_word`로 `timing.json`의 그 문장에서 잰다. 사건이 여럿이면 시각마다 적는다.
@@ -37,13 +37,13 @@ S6이 끝나면 녹음 시각(`narration/timing.json`)과 곡(`assets/bgm.mp3`)�
    - 음악이 빨라지거나 커지는 구간(합주부터)은 화면도 박에 맞춰 빨라진다(proxy: 합주 뒤에도 화면이 정적이었다).
    - 엔딩에 주인공 사물이 선다: 남길 문장 칸의 계획에 `video.json` `ending.doodle`로 세울 주인공 사물의 상태 그림을 적는다.
    - 무대: 제작 기본값 "그림"의 무대 규칙(무대 하나, 구도 바뀜은 이야기 단계·프레이즈 경계)을 지키고, 새 무대로 갈아타는 칸은 까닭을 적는다.
-   - 이름 붙이기: 그 칸이 곡의 가장 큰 타격점에 있고, 그 순간 빨간 펜 핵심 키워드가 써지고 이름표가 그림에 붙는다(제작 기본값 "소리").
+   - 이름 붙이기: 나레이션이 이름을 말하는 순간 빨간 펜 핵심 키워드가 써지고 이름표가 그림에 붙는다(제작 기본값 "소리". 그 칸을 곡의 타격점에 두는 것은 사용자가 곡 맞춤을 원했을 때만).
    - 앞뒤: 겹치는 사물은 제작 기본값 "그림"의 앞뒤 규칙(`"fill": "paper"`·`"z"`·사라질 때 `pop`)을 지킨다.
    - 주인공 연기: 주인공이 움직이는 칸은 부위마다 때와 양을 달리한다(머리가 먼저, 팔이 뒤따라, 양팔·양눈도 조금씩 다르게). 표정은 예비 동작 → 찌그러짐 → 새 얼굴 → 자리 잡기를 거쳐 바뀐다(hyperframes 스킬의 `references/types/character.md`, stream-1 미리보기 "통째로 말고 부위가 따로 자연스럽게").
-3. **움직임 표.** 계획을 `storyboard.json`의 표로 옮긴다: 상태 그림이 여럿인 사물은 맨 위 `cast`, 장면마다 `keys`(형식은 `<영상>/compositions/keys.py` 첫 주석, 예는 `<영상>/storyboard/keys-example.json`). 에이전트 없이 Claude가 쓴다. 표에 없는 낙서도 cue 말에 저절로 그려지므로 움직이는 칸만 적는다.
+3. **움직임 표.** 계획을 `storyboard.json`의 표로 옮긴다: 상태 그림이 여럿인 사물은 맨 위 `cast`, 장면마다 `keys`(형식은 `shorts-template/README.md` "keys 형식" 절의 표, 예는 `<영상>/storyboard/keys-example.json`. `keys.py`를 열어 형식을 찾지 않는다). 에이전트 없이 Claude가 쓴다. 표에 없는 낙서도 cue 말에 저절로 그려지므로 움직이는 칸만 적는다.
    - 움직임 틀은 제한이 아니라 자주 쓰는 동작을 빠르게 조합하는 부품이다. 주제와 대본에 맞는 연출이 부품에 없으면 줄이지 말고 `<영상>/compositions/moves.py`에 몇 줄짜리 `@action("이름")`으로 더해 표에서 쓴다(예: `shake`, `spin`, `pulse`). 그래도 안 되는 무대만 첫 장면에 `"script"`를 적고 M3에서 손 스크립트로 짠다.
    - 움직임은 애니메틱 하나로 확인한다(예전 거친 움직임 정지 시트 `motion-<장면 id>.json`의 자리).
-4. **애니메틱을 만들고 스스로 맞춰 본다.** Skill `hyperframes`와 `hyperframes-cli`를 먼저 부른다([references/tools.md](../references/tools.md)). `<영상>`에서 `python compositions/keys.py --animatic` → `.harness/animatic/`(떨림 없음, 글자·엔딩 없음, 나레이션·곡 있음, 왼쪽 위에 장면 이름). 1초 안팎이고, 출력의 줄마다 표 한 줄의 실제 시각이 나온다. 계획의 cue 시각들로 `.harness/animatic`에서 `npx hyperframes snapshot --at ...`을 찍어 모음(contact sheet)을 Read 하고, 계획과 다른 칸은 표 값을 고쳐 다시 돌린다.
+4. **애니메틱을 만들고 스스로 맞춰 본다.** Skill `hyperframes`와 `hyperframes-cli`를 먼저 부른다([references/tools.md](../references/tools.md)). `<영상>`에서 `python compositions/keys.py --animatic` → `.harness/animatic/`(떨림 없음, 글자·엔딩 없음, 나레이션·곡 있음, 왼쪽 위에 장면 이름). 1초 안팎이고, 출력의 줄마다 표 한 줄의 실제 시각이 나온다. 출력에 `!! … 화면이 비어 있다`(화면이 1초 넘게 빔)가 있으면 그 구간에 그림이 남거나 나오게 표를 고쳐 `!!` 없이 끝낸다. 일부러 비운 화면만 그 장면에 `allow_blank`와 까닭을 적는다(README "keys 형식"). 계획의 cue 시각들로 `.harness/animatic`에서 `npx hyperframes snapshot --at ...`을 찍어 모음(contact sheet)을 Read 하고, 계획과 다른 칸은 표 값을 고쳐 다시 돌린다.
 5. **보이기 전 점검.** 애니메틱 모음, 낙서 시트, 움직임 계획을 SKILL.md "보이기 전 점검"에 돌린다(점검표 "그림"·"낙서 스토리보드" 절).
 6. **보이고 바로 넘어간다.** `active.py stage 4`를 부르고, 모음(이미지)과 `cd .harness/animatic && npx hyperframes preview`, 움직임 계획(칸 번호마다 한 줄), 빨간 펜으로 쓸 말(`red_words`)과 고른 까닭 한 줄을 보이고 PushNotification으로 알린다. "연출 의견이 있으면 시각을 붙여 주세요, 기다리지 않고 제작을 시작합니다"라고 붙인다. 이어서 기다리지 않고:
    - 첫 영상이면:
@@ -78,7 +78,7 @@ S6이 끝나면 녹음 시각(`narration/timing.json`)과 곡(`assets/bgm.mp3`)�
    손으로 짜는 무대는 장면(또는 이어진 장면 2~3개)마다 레이어 하나, 에이전트 하나다. 한 파일은 한 에이전트만 고친다.
    - 에이전트는 `compositions/make_scene_a.py`를 `make_scene_<x>.py`로 복사해 `COMP_ID`, `SCENES`(맡은 장면 id), `layout`(배치), `LABELLED`(이름표가 붙을 낙서)만 고치고 돌린다 → `compositions/scene-<x>.html`(z 2)과 마지막 줄의 `host:` 줄. 확인은 `--harness`(`.harness/scene-<x>/`).
    - 공통 부분은 `compositions/scene_kit.py`(배치 검사: 가운데 x 540·좌우 120·아래 y 1290·이름표 자리 75px, 말 시각, 펜·떨림·지우기, host 줄)와 `compositions/pen_chunks.py`(그리기 길이: 문장 앞 40%·최대 1.5초, 획 60개 넘으면 덩어리 그리기)다. 장면 에이전트는 이 둘을 고치지 않는다. 고칠 일이 생기면 Claude에게 알린다.
-   - 썸네일은 따로 effort `low` 에이전트: `PY thumbnail/make_thumbnail.py` → `thumbnail/thumb.png`.
+   - 썸네일은 기획안 승인 때 고른 러프를 옮긴 `thumbnail/thumb.png`를 쓴다([start-rough.md](start-rough.md) 승인의 `promote_rough.py`). 있으면 건너뛰고, 없을 때만 effort `low` 에이전트가 `PY thumbnail/make_thumbnail.py` → `thumbnail/thumb.png`로 만든다.
 
    에이전트 지시에는 담당 파일, 읽기만 할 파일(`video.json`, `narration/timing.json`, `narration/beats.json`(있으면), `storyboard/`, `doodles/`, `compositions/scene_kit.py`, `compositions/pen_chunks.py`), 하네스 폴더 `.harness/<이름>/`, 아래 3을 적는다. effort는 장면 레이어 `high`, 썸네일 `low`.
 3. **그림과 움직임은 장면마다 정한다(표가 먼저, 손 스크립트는 표로 안 되는 것만).** 도구가 정하는 것은 배치 검사, 펜으로 그려지는 방식, 표의 움직임 종류(`keys.py` 첫 주석)다.
@@ -105,7 +105,7 @@ M3 완료: `make_timeline.py`·`build.py`(엔딩)·`make_words.py`에 `!!` 줄�
    - 여러 장면이 함께 쓰는 것(`video.json`, 모음 낙서, `make_words.py`, 루트 `build.py`)은 장면 고침이 다 끝난 뒤 Claude가 한 번에 고치고 돌린다.
    - 목록 뒤에 따로 온 의견은 그 장면의 묶음에 더한다(그 에이전트가 돌고 있으면 그 에이전트에게 보낸다).
    - 맡기기 전에 목록에서 가리키는 대상이 둘일 수 있는 의견은 한 줄로 되묻고, 취향 의견(더 보기 좋게, 더 역동적으로)은 2~3안으로 낸다(제작 기본값 "묻는 것과 정하는 것"). 나머지 묶음은 기다리지 않고 맡긴다.
-3. **대사 의견은 모아서 다시 녹음한다.** 대사를 고치는 의견은 대본(`narration/script.json`)과 의견 목록에 적고, 목록의 대사 의견을 모아 `python tts_budget.py --need 1`을 확인하고, 다시 녹음할 장면의 대본으로 녹음 문턱([start.md](start.md) S6 "녹음" 3)을 거쳐 "네"를 받은 뒤 `PY make_tts.py <장면 id> <장면 id> ...`로 요청 1회에 다시 녹음한다(백그라운드, 장면 고침과 동시에). 녹음이 끝나면 `make_timeline.py`, `build.py`, 장면 레이어와 `make_words.py`를 다시 돌린다. 영상당 2회 계획(S3)을 넘을 것 같으면 먼저 알린다.
+3. **대사 의견은 모아서 다시 녹음한다.** 대사를 고치는 의견은 대본(`narration/script.json`)과 의견 목록에 적고, 목록의 대사 의견을 모아 `python tts_budget.py --need 1`을 확인하고, 다시 녹음할 장면의 대본으로 녹음 문턱([start-record.md](start-record.md) S6 "녹음" 3)을 거쳐 "네"를 받은 뒤 `PY make_tts.py <장면 id> <장면 id> ...`로 요청 1회에 다시 녹음한다(백그라운드, 장면 고침과 동시에). 녹음이 끝나면 `make_timeline.py`, `build.py`, 장면 레이어와 `make_words.py`를 다시 돌린다. 영상당 2회 계획(S3)을 넘을 것 같으면 먼저 알린다.
 4. **검사·점검 없이**(제작 기본값 "검사와 점검") 돌고 있는 에이전트, 다시 녹음, 남은 고침이 모두 끝나면 고친 순간들의 snapshot을 Claude가 직접 보고, 한 번에 보이고 "미리보기에서 확인해 주세요"라고 한다.
 5. 에이전트가 길어지면 제작 기본값 문서의 "에이전트 갱신(인계)"대로 인계 메모를 쓰고 바꾼다.
 6. 사용자가 다 봤다고 하면 SKILL.md "단계마다 새 세션"대로 넘긴다. 연 세션(또는 여기서 계속하는 이 세션)이 `/shorts complete`로 완성과 게시를 시작한다. 단계는 6에 둔다(7로는 complete 흐름이 넘긴다).
