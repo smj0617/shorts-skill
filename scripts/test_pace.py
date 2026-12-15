@@ -74,7 +74,12 @@ class PaceTest(unittest.TestCase):
         active.start(self.root, "xss-2-shorts", parallel=True)
         active.set_stage(self.root, 3, video="xss-2-shorts")
         pace.start("곡 고르기", "곡", self.root, now=0, video="xss-2-shorts")
-        pace.start("demo 레이어", "레이어", self.root, now=0)        # 진행 중 쇼츠 장부는 따로
+        pace.start("demo 레이어", "레이어", self.root, now=0, video="demo-shorts")   # 진행 중 쇼츠 장부는 따로
+        with self.assertRaises(pace.PaceError) as e:                            # 동시 진행이면 --video 없이 적지 않는다
+            pace.start("그릴링", "기획", self.root, now=0)
+        self.assertIn("--video", str(e.exception))
+        with self.assertRaises(pace.PaceError):
+            pace.end("", self.root, now=1)
         rec = json.loads((self.root / ".scratch" / "xss-2-shorts" / "pace.jsonl").read_text(encoding="utf-8"))
         self.assertEqual((rec["step"], rec["stage"]), ("곡 고르기", 3))
         self.assertEqual(len((self.root / ".scratch" / "demo-shorts" / "pace.jsonl").read_text(encoding="utf-8").splitlines()), 1)

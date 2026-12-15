@@ -33,3 +33,5 @@
 6. `make_timeline.py`가 찍는 이음매 검수를 본다. BAD가 있으면 들려 주지 않고 고친다(`PY narration/seam/check_seams.py video.json --cuts ...`로 후보를 잰다). 곡을 들려 줄 때는 WARN 이음매의 영상 시각만 "들어 볼 곳"으로 짚는다([references/seam.md](../references/seam.md) 7).
 
 S6 완료: 곡이 곡 목록에 있고 출처 표기를 보여 줬다. `narration/parts/`에 장면마다 녹음이 있다. `make_timeline.py`가 오류도 `!!`도 없이 돌았고 테스트가 통과한다. 그러면 [make.md](make.md) M2로 간다.
+
+**질문 내고 멈추지 않는다**: 이 단계에서 추천이 붙은 질문(엔딩 꼬리 같은)을 내면 턴을 끝내지 말고 추천대로 M2를 시작한다. 답에 달린 장면만 마지막에 한다(openapi-typescript-1: 엔딩 꼬리 답을 기다리며 M2가 176분 멈춤).

@@ -44,7 +44,7 @@ S6([start-record.md](start-record.md))이 끝나면 녹음 시각(`narration/tim
    - 움직임 틀은 제한이 아니라 자주 쓰는 동작을 빠르게 조합하는 부품이다. 주제와 대본에 맞는 연출이 부품에 없으면 줄이지 말고 `<영상>/compositions/moves.py`에 몇 줄짜리 `@action("이름")`으로 더해 표에서 쓴다(예: `shake`, `spin`, `pulse`). 그래도 안 되는 무대만 첫 장면에 `"script"`를 적고 M3에서 손 스크립트로 짠다.
    - 움직임은 애니메틱 하나로 확인한다(예전 거친 움직임 정지 시트 `motion-<장면 id>.json`의 자리).
 4. **애니메틱을 만들고 스스로 맞춰 본다.** Skill `hyperframes`와 `hyperframes-cli`를 먼저 부른다([references/tools.md](../references/tools.md)). `<영상>`에서 `python compositions/keys.py --animatic` → `.harness/animatic/`(떨림 없음, 글자·엔딩 없음, 나레이션·곡 있음, 왼쪽 위에 장면 이름). 1초 안팎이고, 출력의 줄마다 표 한 줄의 실제 시각이 나온다. 출력에 `!! … 화면이 비어 있다`(화면이 1초 넘게 빔)가 있으면 그 구간에 그림이 남거나 나오게 표를 고쳐 `!!` 없이 끝낸다. 일부러 비운 화면만 그 장면에 `allow_blank`와 까닭을 적는다(README "keys 형식"). 계획의 cue 시각들로 `.harness/animatic`에서 `npx hyperframes snapshot --at ...`을 찍어 모음(contact sheet)을 Read 하고, 계획과 다른 칸은 표 값을 고쳐 다시 돌린다. 여러 편을 함께 만드는 중이면 snapshot·`preview`·렌더는 한 편씩 돌린다(제작 기본값 "에이전트 운용". M3·M4도 같다).
-5. **보이기 전 점검.** 애니메틱 모음, 낙서 시트, 움직임 계획을 SKILL.md "보이기 전 점검"에 돌린다(점검표 "그림"·"낙서 스토리보드" 절).
+5. **보이기 전 점검.** 애니메틱 모음, 낙서 시트, 움직임 계획을 SKILL.md "보이기 전 점검"에 돌린다(점검표 "그림"·"낙서 스토리보드" 절). 모음 그림은 메인이 Read 하지 않는다. 점검 에이전트가 읽고, 메인은 걸린 시각만 snapshot으로 다시 본다(openapi-typescript-1 세션 9: 모음 4장 Read로 6분 만에 163k).
 6. **보이고 바로 넘어간다.** `active.py stage 4`를 부르고, 모음(이미지)과 `cd .harness/animatic && npx hyperframes preview`, 움직임 계획(칸 번호마다 한 줄), 빨간 펜으로 쓸 말(`red_words`)과 고른 까닭 한 줄을 보이고 PushNotification으로 알린다. "연출 의견이 있으면 시각을 붙여 주세요, 기다리지 않고 제작을 시작합니다"라고 붙인다. 이어서 기다리지 않고:
    - 첫 영상이면:
      - 고른 후보의 수치를 `doodles/rules.json`과 `rules.md` 표에 넣는다(A면 그대로). `rules.md` 피드백에 "출발점: 후보 X"를 적는다.

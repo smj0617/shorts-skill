@@ -37,7 +37,9 @@ LIMIT = 5           # 일 하나의 기준(분). 넘으면 즉시 빠른 방법�
 POLL = 10           # 알람이 일이 끝났는지 보는 간격(초)
 # 일 종류: 5분을 넘겼을 때 바로 바꿀 것.
 FIX = {
-    "기획": "질문은 번호 질문 한 번에 묶고 답 없는 번호는 추천대로. 대본 판을 늘리지 말고 막힌 문장 하나만 다시 쓴다. 새 후보를 내기 전에 planning-feedback 오늘 절의 '다음부터'를 모두 점검표로 묶어 통과한 것만 보인다. 해결·필요 장면이 승인되기 전에는 훅을 다듬지 않는다(stream-1)",
+    "기획": "질문은 번호 질문 한 번에 묶고 답 없는 번호는 추천대로. 대본 판을 늘리지 말고 막힌 문장 하나만 다시 쓴다. 새 후보를 내기 전에 planning-feedback 오늘 절의 '다음부터'를 모두 점검표로 묶어 통과한 것만 보인다. 해결·필요 장면이 승인되기 전에는 훅을 다듬지 않는다(stream-1). 빠른 모드는 모드 질문과 '왜'(Claude 후보 추천)를 첫 메시지 하나에 묶고, 다른 편 그릴링과 겹치면 그 편 대본판 뒤로 미룬다. 동시 진행이면 pace.py에 --video를 붙인다(openapi-typescript-1)",
+    "대기": "추천 붙은 질문을 내고 턴을 끝내지 않는다. 추천대로 다음 일을 시작하고 답에 달린 장면만 마지막에 한다(openapi-typescript-1: 엔딩 꼬리 답 대기로 M2가 176분 멈춤)",
+    "넘김": "단계를 바꿀 때 120k를 넘었으면 다음 흐름 파일을 읽기 전에 넘긴다. 모음 그림은 점검 에이전트만 Read 하고 메인은 걸린 시각만 snapshot(openapi-typescript-1: 6분 만에 163k, 17.6분에 세 번 넘김)",
     "러프": "러프는 대본판에서 필요 장면·주인공 사물이 확인된 뒤 2~3개를 한 에이전트(low)로 한 번에 그리고, 고른 하나만 공들인다(stream-1: 대본이 바뀌는 동안 러프 12차, 무대가 바뀌어 3·4판을 버림)",
     "낙서": "주인공은 hero.py 포즈 인자로만 뽑고 갈래마다 복사하지 않는다. 모음 낙서를 먼저 쓴다. 시안은 한 칸만, 점검·다듬기는 고른 것만",
     "녹음": "녹음은 백그라운드로 돌리고 그동안 낙서·표를 한다. 고칠 장면은 모아 요청 한 번",
@@ -85,14 +87,24 @@ def _append(path, rec):
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
+def _need_video(root, video):
+    """동시 진행 중이면 --video 없는 기록을 막는다(2026-12-15: spring-security-1 그릴링 42.8분이 openapi 장부에 섞임)."""
+    if video is None and active.parallel(root):
+        cur = active.show(root)
+        names = ([cur["name"]] if cur else []) + [e["name"] for e in active.parallel(root)]
+        raise PaceError(f"동시 진행 중이라 --video가 필요하다({', '.join(names)})")
+
+
 def start(step, kind, root=ROOT, now=None, video=None):
     if kind not in FIX:
         raise PaceError(f"종류 {kind!r}가 없다(있는 것: {', '.join(FIX)})")
+    _need_video(root, video)
     path, cur = _ledger(root, video)
     _append(path, {"t": time.time() if now is None else now, "ev": "start", "step": step, "kind": kind, "stage": cur["stage"]})
 
 
 def end(note="", root=ROOT, now=None, video=None):
+    _need_video(root, video)
     path, _ = _ledger(root, video)
     open_ = _open_steps(_read(path))
     if not open_:
