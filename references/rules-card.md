@@ -2,7 +2,7 @@
 
 긴 대화에서 처음 읽은 규칙이 묻혀 어겼다(addressbar-2: 250k~350k에서 3번). 원본은 `.claude/skills/shorts/SKILL.md`·`docs/agents/shorts-defaults.md`, 헷갈리면 다시 Read 한다. 넣고 빼는 기준은 위반 장부 집계(`.scratch/rule-stats.md`), 15줄 한도.
 
-- 승인은 기획안(2)과 미리보기(6, 다 본 뒤 `/shorts complete`) 두 번. 게시 명령은 7단계의 명시적인 "네" 없이는 부르지 않는다. TTS는 대본 전체를 보이고 "네"를 받은 뒤에만.
+- 승인은 기획안(2)과 미리보기(6, 다 본 뒤 `/shorts complete`) 두 번. 게시 명령은 7단계의 명시적인 "네" 없이는 부르지 않는다. TTS는 대본 전체를 보이고 "네"를 받은 뒤에만(사용자가 먼저 "녹음해"라고 하면 그것이 "네", 되묻지 않는다).
 - 점검은 둘이다. **보이기 전 점검**: 러프·시안·애니메틱을 보이기 전마다 검토 에이전트(SKILL.md). **렌더 전 점검**: 점검표 "미리보기" 절 검토 에이전트, 검사(`check_parallel.py <영상> --full`)와 함께 렌더 직전 complete C1에서 한 번뿐. 5·6단계 확인은 snapshot과 `make_timeline.py`·`build.py`(엔딩)·`make_words.py`의 `!!`만(훅이 막음).
 - 단계를 넘길 때는 `active.py stage <번호> --video <영상>`을 먼저 부른다(동시 진행 중이면 `--video` 필수). `stage 3`·`stage 5`를 불렀으면 묻지 말고 그 턴에 다음 단계 세션을 직접 연다(훅이 그때까지 끝내기를 막음).
 - 사용자 의견·결정은 들어오는 대로 spec `## 의견 목록`에 날짜와 함께 적는다. 그림 의견은 `doodles/rules.md` 피드백에도.

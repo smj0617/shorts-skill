@@ -2,11 +2,20 @@
 
     python .claude/skills/shorts/scripts/script_lint.py <영상 폴더>          # <영상 폴더>/narration/script.json
     python .claude/skills/shorts/scripts/script_lint.py <script.json 경로>   # 지난 판(script.v9.json 등)
-    python .claude/skills/shorts/scripts/script_lint.py --text "문장1" "문장2"  # 그릴링의 훅·남길 문장 후보(줄 검사만)
+    python .claude/skills/shorts/scripts/script_lint.py --text "문장1" "문장2"  # 그릴링의 훅·남길 문장 후보(줄·문장 검사만)
+    python .claude/skills/shorts/scripts/script_lint.py <영상 폴더> --new-skeleton ["까닭"]  # 뼈대를 다시 짰다고 적는다
 
 걸린 것마다 `!! <장면> <문장 일부> — <까닭> — <고칠 방향>` 한 줄, 없으면 `OK`. `!!`가 하나라도 있으면 종료 코드 1.
-`?? ` 줄은 참고(단정 낱말, 게시된 연작끼리 겹친 끝말)다. 사실 확인이 근거를 붙일 곳이고 종료 코드는 바꾸지 않는다.
+`?? ` 줄은 참고(단정 낱말, '~고,' 뒤의 새 주제, 게시된 연작끼리 겹친 끝말)다. 단정 낱말은 사실 확인이 근거를 붙일 곳이고,
+`??`는 종료 코드를 바꾸지 않는다.
 뜻·흐름(훅이 억지인지, 비유가 맞는지)은 못 본다. 그건 references/script-judge.md 심사가 본다.
+
+심사 회차(영상 폴더를 줄 때만 낸다. script.json 경로나 --text에는 내지 않는다): 심사 에이전트가 판정을
+`.scratch/<영상>/judge/v<판>-r<회차><a|b>.md`에 쓴다(마지막 줄 `PASS`·`FAIL`, 퇴짜 줄은 script-judge.md "출력 형식").
+그 폴더에 판정 파일이 있으면 끝에 `심사: v2 — r1 FAIL 9건, r2 FAIL 4건, r3 PASS` 한 줄을 낸다. 한 회차는 파일 하나라도
+FAIL이면 FAIL이고, 퇴짜 수는 그 회차 파일들의 퇴짜 줄을 합친 수다(같은 문장은 한 번). 최신 판에서 FAIL이 3회 이상이고
+마지막 회차의 퇴짜가 직전 회차보다 줄지 않았으면 `!! 심사 FAIL …`(종료 코드 1)로 뼈대부터 다시 짜라고 알린다.
+다시 짰으면 `--new-skeleton`이 `v<n+1>-skeleton.md`(까닭 한 줄)를 만들어 판 번호를 올리고, 새 판정은 `v<n+1>-r1a.md`부터 쓴다.
 
 퇴짜 목록 출처(새 퇴짜가 나오면 여기 상수에 더한다):
 - 메모리 no-vague-wording / no-word-meaning-gloss / accuracy-over-length
@@ -16,6 +25,9 @@
   같은 날 게시작 9편(restapi-1~7, cookie-1, jwt-1)에서 걸리던 승인 문장에 맞춰 좁혔다:
   '적어 둡니다'·'여러 대 둡니다'·'맡아 둔'은 허용, 낱말풀이는 낱말의 원래 뜻을 푸는 꼴만,
   '취소 버튼' 같은 두 낱말 이름은 반복에서 뺀다.
+- spring-security-1 심사 퇴짜 기록(2026-12-15, .scratch/retro-2026-12-15/lint.md): 긴 조건절, 짝 셋, 설명에 붙인 이름.
+  게시작 33편에 새 `!!`가 뜨지 않는 꼴만 `!!`로 올렸다. '~고,'로 이은 두 사실은 게시작에도 있어 `??`로 남겼고,
+  단정 낱말은 근거를 붙여 통과시키는 길이 없어 `??` 그대로다.
 """
 import json
 import re
@@ -82,8 +94,39 @@ NAMING_MAX = 2
 # 남길 문장(마지막 장면의 마지막 문장)이 부정어로 끝나면 걸린다.
 NEGATIVE_END = r"(않습니다|없습니다|아닙니다|못합니다|않아요|없어요|아니에요|못해요)[.!?\"'”’]*$"
 
-# 단정 낱말: 걸러 내지 않고 '?? ' 참고로만 보인다(사실 확인이 근거를 붙일 곳).
-ASSERTIVE = r"(?<![가-힣])(모든|항상|반드시|절대로?|이미|언제나)(?![가-힣])"
+# 단정 낱말: 걸러 내지 않고 '?? ' 참고로만 보인다(사실 확인이 근거를 붙일 곳). 근거를 적어 통과시키는 자리가
+# script.json에 없어서 `!!`로 올리지 않는다. '하나도'는 spring-security-1 심사 퇴짜("하나도 빠뜨리지 않으려고").
+ASSERTIVE = r"(?<![가-힣])(모든|항상|반드시|절대로?|이미|언제나|무조건|하나도|전혀|결코)(?![가-힣])"
+
+# 긴 조건절: 양보·대조·중단('~어도', '~지만', '~다가') 뒤에 조건('~면')이 한 문장에 겹친다.
+# spring-security-1 심사 퇴짜 5건("로그인은 했어도 관리자가 아니면, …", "새 기능을 만들다가 로그인 검사를 빠뜨리면, …").
+# 조건이 앞에 오는 "두 군데에 따로 적어 두면, 한쪽만 바뀌어도 둘이 어긋납니다"(openapi-typescript-1 게시)는 잡지 않는다.
+_NOT_CONCESSIVE = {"하지만", "그렇지만", "이해도", "미디어도", "아이디어도", "여기다가", "거기다가"}
+_NOT_CONDITION = {"그러면", "그렇다면", "이러면", "어쩌면", "이를테면", "말하자면", "왜냐하면", "라면", "반면", "측면", "표면",
+                  "정면", "평면", "단면", "양면", "수면", "지면", "국면", "방면", "전면", "후면", "내면", "외면", "가면", "대면",
+                  "서면", "직면"}
+
+# 짝짓기("웹으로 치면 방송국은 서버, 스피커는 브라우저입니다.")는 한 문장에 짝 둘까지. 이만큼이면 걸린다.
+_PAIRING = re.compile(r"[가-힣]로 치면,?")
+PAIR_MAX = 3
+
+# 설명 끝에 '~고,'로 이름을 이어 붙인 문장("이 프로그램이 서버의 출입 게이트이고, 이름은 스프링 시큐리티입니다.").
+FUSED_NAMING = r"[가-힣]고,? (이름은 \S.*입니다|(개발에서는|이걸|이것을|이를) .*(이)?라고? (부릅니다|부르죠|불러요))"
+
+# '~고,' 뒤에 새 주제(은/는)가 나오면 사실이 둘일 수 있다. "풋은 ~ 바꾸고, 패치는 ~ 바꿉니다"처럼 둘을 견주는
+# 게시작 문장도 같은 꼴이라 '?? ' 참고로만 보인다.
+_NOT_JOINING_GO = ("려고", "다고", "라고", "자고", "냐고")
+_TOPIC_TAILS = ("에서는", "에게는", "으로는", "에는")
+_NOUN_AFTER_VOWEL = ("를", "가", "의", "에", "로", "와", "에서", "에게")
+_NOUN_AFTER_CONSONANT = ("이", "의", "에", "과", "으로", "에서", "에게")  # '을'은 관형형(받을, 적을)과 겹쳐 뺀다
+
+# 심사 회차: .scratch/<영상>/judge/v<판>-r<회차><a|b>.md, 뼈대를 다시 짠 표시 v<판>-skeleton.md.
+_JUDGE_FILE = re.compile(r"v(\d+)-r(\d+)([a-z]?)\.md")
+_SKELETON_FILE = re.compile(r"v(\d+)-skeleton\.md")
+_REJECT_LINE = re.compile(r"\s*(?:[-*]\s*)?\[([^\]]+)\]\s*퇴짜\s*\|\s*(.+)")
+_FLOW_REJECT = re.compile(r"\s*(?:[-*]\s*)?흐름 퇴짜")
+_REJECT_KEY_CHARS = 12  # 같은 문장인지는 장면과 문장 앞 12자(공백 뺌)로 본다. 심사마다 자르는 길이가 조금씩 다르다
+JUDGE_STUCK_FAILS = 3
 
 # 구어체 낱말: 따옴표 대사 밖에서는 일반적인 말로("통째로" → 전체를 바꾸는).
 COLLOQUIAL_WORDS = ["통째로", "되게", "엄청", "근데", "걍", "좀", "막", "뭐", "완전", "애들", "쫌", "젤", "제일루"]
@@ -215,22 +258,94 @@ def _unfinished(sentence):
     return core.endswith(_NOUN_YO) or not core.endswith(_FINAL_ENDINGS)
 
 
-def check_endings(lines):
-    """종결어미 없이 끝난 문장. 한 문장이 여러 줄에 걸칠 수 있어, 문장부호로 안 끝난 줄은 다음 줄에 잇는다."""
-    found = []
+def _script_sentences(lines):
+    """(장면, 문장). 따옴표 대사는 〃로 바꾼다. 한 문장이 여러 줄에 걸칠 수 있어, 문장부호로 안 끝난 줄은 다음 줄에 잇는다."""
     tail, scene = "", None
     for scene, say in lines:
         parts = _SENTENCE_END.split((tail + " " + _QUOTED.sub(_QUOTE_MARK, say)).strip())
         tail = "" if re.search(r"[.?!]$", parts[-1]) else parts.pop()
-        found.extend(_unfinished_found(scene, parts))
+        for part in parts:
+            yield scene, part
     if tail:
-        found.extend(_unfinished_found(scene, [tail]))
+        yield scene, tail
+
+
+def check_endings(lines):
+    """종결어미 없이 끝난 문장."""
+    return [(scene, snippet(s, len(s)), "종결어미 없이 끝난 문장 — 줄임 표어 말고 주어·목적어·서술어가 다 있는 문장으로")
+            for scene, s in _script_sentences(lines) if _unfinished(s)]
+
+
+def _concessive(word):
+    """양보·대조·중단으로 절을 잇는 낱말인가(했어도, 했지만, 만들다가)."""
+    if word in _NOT_CONCESSIVE:
+        return False
+    if word.endswith("지만"):
+        return len(word) >= 3 and word[-3] not in "는은인"  # '바뀌었는지만'은 '~는지'에 '만'
+    if word.endswith("다가"):
+        return len(word) >= 3 and not word.endswith("에다가")
+    # '~는데도'는 뺀다("사이트 주소인데도 왜 누르면 위험할까요?", xss-3 게시).
+    return word.endswith(("어도", "아도", "여도", "해도"))
+
+
+def _condition(word):
+    """조건으로 절을 잇는 낱말인가(누르면, 아니면, 주소면). '화면'·'장면' 같은 명사와 '그러면'은 아니다."""
+    return (len(word) >= 2 and word.endswith("면") and word not in _NOT_CONDITION
+            and not word.endswith(("화면", "장면")))
+
+
+def check_sentences(lines):
+    """문장 단위 검사: 긴 조건절, 짝 셋, 설명에 이어 붙인 이름."""
+    found = []
+    for scene, sentence in _script_sentences(lines):
+        words = _words(sentence)
+        first = next((i for i, w in enumerate(words) if _concessive(w)), None)
+        cond = None if first is None else next((w for w in words[first + 1:] if _condition(w)), None)
+        if cond:
+            found.append((scene, snippet(sentence, sentence.find(cond)),
+                          f"긴 조건절('{words[first]}' 뒤에 '{cond}') — 양보와 조건을 한 문장에 겹치지 말고 조건 하나씩 두 문장으로"))
+        m = _PAIRING.search(sentence)
+        if m:
+            pairs = [seg for seg in sentence[m.end():].split(",")
+                     if any(len(w) > 1 and w[-1] in "은는" for w in _words(seg))]
+            if len(pairs) >= PAIR_MAX:
+                found.append((scene, snippet(sentence, m.start()),
+                              f"짝짓기 한 문장에 짝이 {len(pairs)}개 — 한 문장에 짝 둘까지, 나머지는 다음 문장으로"))
+        m = re.search(FUSED_NAMING, sentence)
+        if m:
+            found.append((scene, snippet(sentence, m.start()),
+                          "한 문장에 사실 둘(설명 '~고,'에 이름을 이어 붙임) — 이름은 '개발에서는 이걸 X라고 부릅니다' 따로 한 문장으로"))
     return found
 
 
-def _unfinished_found(scene, sentences):
-    return [(scene, snippet(s, len(s)), "종결어미 없이 끝난 문장 — 줄임 표어 말고 주어·목적어·서술어가 다 있는 문장으로")
-            for s in sentences if _unfinished(s)]
+def _topic(word, seen):
+    """조사 은/는이 붙은 명사인가. 관형형(하는, 받은)과 가르려고, 낱말 줄기가 대본의 다른 곳(seen)에 명사로 나왔는지 본다."""
+    if len(word) < 2:
+        return False
+    if any(word.endswith(t) and len(word) > len(t) for t in _TOPIC_TAILS):
+        return True
+    stem, jamo = word[:-1], _jamo(word[-2])
+    if word[-1] == "는" and (jamo is None or jamo[1] == 0):
+        return stem in seen or any(stem + j in seen for j in _NOUN_AFTER_VOWEL)
+    if word[-1] == "은" and jamo and jamo[1] != 0:
+        return stem in seen or any(stem + j in seen for j in _NOUN_AFTER_CONSONANT)
+    return False
+
+
+def note_sentences(lines):
+    """참고(??)로만 보일 것: '~고,'로 이은 뒤에 새 주제(은/는)가 나오는 문장."""
+    seen = {w for _, say in lines for w in _words(_QUOTED.sub(" ", say))}
+    noted = []
+    for scene, sentence in _script_sentences(lines):
+        for m in re.finditer(r"([가-힣]+고),", sentence):
+            if m.group(1).endswith(_NOT_JOINING_GO):
+                continue
+            topic = next((w for w in _words(sentence[m.end():]) if _topic(w, seen)), None)
+            if topic:
+                noted.append((scene, snippet(sentence, m.start()),
+                              f"'{m.group(1)},' 뒤에 새 주제 '{topic}' — 사실이 둘이면 두 문장으로(둘을 견주는 문장이면 그대로)"))
+                break
+    return noted
 
 
 def check_naming(lines):
@@ -339,6 +454,7 @@ def lint(script, path=None):
     for scene, say in lines:
         found.extend(check_line(scene, say))
     found.extend(check_endings(lines))
+    found.extend(check_sentences(lines))
     found.extend(check_naming(lines))
     found.extend(check_ending(script))
     overlap = series_overlap(script, path)
@@ -349,8 +465,10 @@ def lint(script, path=None):
 
 
 def notes(script, path=None):
-    """참고(??) 목록: 단정 낱말, 이미 게시된 편의 연작 끝말 겹침. 종료 코드에 영향 없다."""
-    noted = [n for scene, say in lines_of(script) for n in note_line(scene, say)]
+    """참고(??) 목록: 단정 낱말, '~고,' 뒤의 새 주제, 이미 게시된 편의 연작 끝말 겹침. 종료 코드에 영향 없다."""
+    lines = list(lines_of(script))
+    noted = [n for scene, say in lines for n in note_line(scene, say)]
+    noted.extend(note_sentences(lines))
     overlap = series_overlap(script, path)
     if overlap and overlap[0]:
         noted.append(overlap[1])
@@ -358,33 +476,124 @@ def notes(script, path=None):
 
 
 def lint_text(texts):
-    """script.json 없이 문장만 검사(줄 검사만, 반복·이름 수·남길 문장 검사는 뺀다). (걸린 것, 참고)."""
+    """script.json 없이 문장만 검사(줄·문장 검사만, 반복·이름 수·남길 문장 검사는 뺀다). (걸린 것, 참고)."""
     found, noted = [], []
-    for i, text in enumerate(texts, 1):
-        label = f"문장{i}"
+    labeled = [(f"문장{i}", text) for i, text in enumerate(texts, 1)]
+    for label, text in labeled:
         found.extend(check_line(label, text))
         found.extend(check_endings([(label, text)]))
+        found.extend(check_sentences([(label, text)]))
         noted.extend(note_line(label, text))
+    noted.extend(n for label, text in labeled for n in note_sentences([(label, text)]))
     return found, noted
+
+
+def judge_dir(video):
+    """<저장소>/<영상> → <저장소>/.scratch/<영상>/judge."""
+    video = Path(video).resolve()
+    return video.parent / ".scratch" / video.name / "judge"
+
+
+def _read_judgement(path):
+    """판정 파일 하나 → ('PASS'|'FAIL'|None, 퇴짜 열쇠 집합). 판정은 내용이 있는 마지막 줄에서 읽는다."""
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    last = next((line for line in reversed(lines) if line.strip("`*#> \t")), "")
+    verdicts = set(re.findall(r"\b(PASS|FAIL)\b", last))
+    rejects = set()
+    for line in lines:
+        m = _REJECT_LINE.match(line)
+        if m:
+            head = re.split(r"\s[—–-]{1,2}\s", m.group(2))[0]
+            rejects.add((m.group(1).strip(), re.sub(r"\s", "", head)[:_REJECT_KEY_CHARS]))
+        elif _FLOW_REJECT.match(line):
+            rejects.add(("흐름", re.sub(r"\s", "", line)))
+    return (verdicts.pop() if len(verdicts) == 1 else None), rejects
+
+
+def judge_rounds(video):
+    """최신 판의 심사 회차. (판 번호, [(회차, 'PASS'|'FAIL'|None, 퇴짜 수)]), 판정·뼈대 파일이 없으면 None.
+
+    한 회차는 파일 하나라도 FAIL이면 FAIL, 모두 PASS면 PASS다. 퇴짜 수는 그 회차 파일들의 퇴짜 줄
+    (문장 퇴짜는 장면과 문장 머리가 같으면 한 번, 흐름 퇴짜는 줄마다)을 합친 수다.
+    """
+    folder = judge_dir(video)
+    names = sorted(folder.iterdir()) if folder.is_dir() else []
+    files = [(m, p) for p in names for m in [_JUDGE_FILE.fullmatch(p.name)] if m]
+    versions = [int(m.group(1)) for m, _ in files]
+    versions += [int(m.group(1)) for p in names for m in [_SKELETON_FILE.fullmatch(p.name)] if m]
+    if not versions:
+        return None
+    latest = max(versions)
+    by_round = defaultdict(list)
+    for m, p in files:
+        if int(m.group(1)) == latest:
+            by_round[int(m.group(2))].append(_read_judgement(p))
+    rounds = []
+    for number in sorted(by_round):
+        verdicts = [v for v, _ in by_round[number]]
+        verdict = "FAIL" if "FAIL" in verdicts else "PASS" if all(v == "PASS" for v in verdicts) else None
+        rounds.append((number, verdict, len(set().union(*(keys for _, keys in by_round[number])))))
+    return latest, rounds
+
+
+def judge_report(video):
+    """심사 회차 줄. (낼 줄들, 걸렸는가). 판정 파일이 없으면 ([], False)."""
+    judged = judge_rounds(video)
+    if not judged:
+        return [], False
+    version, rounds = judged
+    if not rounds:
+        return [f"심사: v{version} — 회차 없음(뼈대를 다시 짠 판, 판정은 v{version}-r1a.md부터)"], False
+    parts = [f"r{number} " + ("PASS" if verdict == "PASS" else f"{verdict or '판정 없음'} {count}건")
+             for number, verdict, count in rounds]
+    out = [f"심사: v{version} — {', '.join(parts)}"]
+    fails = sum(1 for _, verdict, _ in rounds if verdict == "FAIL")
+    # 마지막 회차가 FAIL일 때만 본다(PASS로 끝났으면 통과한 판이다). 직전 회차가 PASS였으면 그 퇴짜는 0건이다.
+    if fails >= JUDGE_STUCK_FAILS and rounds[-1][1] == "FAIL" and rounds[-1][2] >= rounds[-2][2]:
+        out.append(f"!! 심사 FAIL {fails}회(v{version}), 퇴짜가 줄지 않는다({rounds[-2][2]}건 → {rounds[-1][2]}건) — "
+                   "한 문장씩 더 고치지 말고 뼈대(필요 장면·순서)부터 다시 짠다. 다시 짰으면 --new-skeleton")
+        return out, True
+    return out, False
+
+
+def new_skeleton(video, reason=""):
+    """뼈대를 다시 짰다고 적어 판 번호를 올린다. (새 판 번호, 만든 파일). 회차가 없는 판이면 그 판의 까닭만 고쳐 적는다."""
+    judged = judge_rounds(video)
+    version, rounds = judged or (0, [])
+    target = version if judged and not rounds else version + 1
+    folder = judge_dir(video)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"v{target}-skeleton.md"
+    path.write_text((reason.strip() or "까닭을 적지 않음") + "\n", encoding="utf-8")
+    return target, path
 
 
 def main(argv):
     args = argv[1:]
+    judged, stuck = [], False
     if len(args) >= 2 and args[0] == "--text":
         found, noted = lint_text(args[1:])
+    elif len(args) >= 2 and args[1] == "--new-skeleton" and Path(args[0]).is_dir():
+        version, path = new_skeleton(args[0], " ".join(args[2:]))
+        print(f"심사: v{version} — 뼈대를 다시 짰다고 적었다({path.name}). 새 판정은 v{version}-r1a.md·v{version}-r1b.md부터")
+        return 0
     elif len(args) == 1 and not args[0].startswith("--"):
         script = load(args[0])
         found, noted = lint(script, args[0]), notes(script, args[0])
+        if Path(args[0]).is_dir():
+            judged, stuck = judge_report(args[0])
     else:
-        print("사용: script_lint.py <영상 폴더 | script.json>\n      script_lint.py --text \"문장\" [\"문장\" …]", file=sys.stderr)
+        print("사용: script_lint.py <영상 폴더 | script.json>\n      script_lint.py --text \"문장\" [\"문장\" …]\n"
+              "      script_lint.py <영상 폴더> --new-skeleton [\"까닭\"]", file=sys.stderr)
         return 2
-    if not found and not noted:
+    if not found and not noted and not stuck:
         print("OK")
-        return 0
     for mark, items in (("!!", found), ("??", noted)):
         for scene, part, why in items:
             print(f"{mark} {scene} {part} — {why}")
-    return 1 if found else 0
+    for line in judged:
+        print(line)
+    return 1 if found or stuck else 0
 
 
 if __name__ == "__main__":

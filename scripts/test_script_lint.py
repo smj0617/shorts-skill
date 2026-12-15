@@ -42,6 +42,31 @@ def series(tmp, endings, published=()):
     return Path(tmp)
 
 
+def write_judgement(video, name, verdict, heads=(), flows=()):
+    """<저장소>/.scratch/<영상>/judge/<이름>.md를 script-judge.md 출력 형식으로 쓴다."""
+    folder = Path(video).parent / ".scratch" / Path(video).name / "judge"
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = ["[hook] 통과 | 서버가 글을 지웁니다."]
+    lines += [f"[fix] 퇴짜 | {head} — 한 문장에 사실 둘" for head in heads]
+    lines += [f"흐름 퇴짜 — {flow}" for flow in flows]
+    (folder / f"{name}.md").write_text("\n".join(lines + [verdict]) + "\n", encoding="utf-8")
+
+
+def rejected(count, start=0):
+    return [f"퇴짜 {i}번 문장은 설정에 한 줄씩 적습" for i in range(start, start + count)]
+
+
+def judged_video(tmp, files):
+    """깨끗한 대본의 <tmp>/x-shorts와 판정 파일들. files: {파일 이름: (판정, 퇴짜 문장 머리들)}"""
+    video = Path(tmp) / "x-shorts"
+    (video / "narration").mkdir(parents=True)
+    (video / "narration" / "script.json").write_text(
+        json.dumps(script(("hook", ["서버가 글을 지웁니다."]))), encoding="utf-8")
+    for name, (verdict, heads) in files.items():
+        write_judgement(video, name, verdict, heads)
+    return video
+
+
 def run_main(*args):
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -151,6 +176,76 @@ class ScriptLintTest(unittest.TestCase):
         self.assertIn("'모든'", noted[0])
         self.assertIn("'항상'", noted[1])
 
+    # spring-security-1 심사(2026-12-15)가 실제로 퇴짜 놓은 문장들.
+    def test_chained_condition_flagged(self):
+        for say in ("로그인은 했어도 설정에서 막힌 주소면, 스프링 시큐리티는 403 오류를 돌려보냅니다.",
+                    "로그인은 했어도 관리자가 아니면, 관리자 주소로 간 요청은 게이트에서 거절됩니다.",
+                    "로그인했지만 관리자가 아닌 사람이 관리자 주소로 요청하면, 권한이 없다는 답이 갑니다.",
+                    "로그인했어도 관리자가 아니면, 관리자 주소에서는 권한이 없다는 답을 받습니다.",
+                    "그런데 개발자가 새 기능을 만들다가 로그인 검사를 빠뜨리면, 그 기능도 막힐까요?"):
+            self.assertTrue(flagged(say, "긴 조건절"), say)
+        found = script_lint.lint(script(("a", ["로그인은 했어도", "관리자가 아니면,", "서버는 요청을 거절합니다."])))
+        self.assertEqual(len(found), 1)  # 여러 줄에 걸친 한 문장
+        self.assertIn("'했어도' 뒤에 '아니면'", found[0][2])
+        found, _ = script_lint.lint_text(["로그인했어도 관리자가 아니면, 서버는 요청을 거절합니다."])
+        self.assertEqual([scene for scene, _, _ in found], ["문장1"])
+
+    def test_chained_condition_lookalikes_pass(self):
+        for say in ("같은 약속을 두 군데에 따로 적어 두면, 한쪽만 바뀌어도 둘이 어긋납니다.",  # openapi-typescript-1 게시
+                    "그런데 개발자가 새 기능에서 로그인 검사를 빠뜨리면, 그 기능도 막힐까요?",  # 고친 뒤(spring-security-1 게시)
+                    "많은 앱에서 로그인하지 않고 내 주문 내역을 누르면, 로그인 화면이 뜹니다.",
+                    "인터넷은 보내면 다 도착할 것 같지만, 사실 중간에 데이터를 잃어버려도 책임지지 않습니다.",
+                    "나머지는 바뀌었는지만 묻고, 그대로라는 답이면 가진 걸 씁니다.",
+                    "하지만 남의 글을 내보내는 곳이 수백 개면, 한 곳쯤은 깜빡합니다.",
+                    "믿을 만한 사이트 주소인데도 왜 누르면 위험할까요?",
+                    "제목을 고쳐도 목록 화면 맨 위에는 고치기 전 제목이 뜹니다.",
+                    "서버는 주소가 수백 개여도, 로그인 검사를 하나도 빠뜨리지 않을 수 있을까요?"):
+            self.assertFalse(flagged(say, "긴 조건절"), say)
+
+    def test_three_pairs_in_one_sentence_flagged(self):
+        three = "웹으로 치면 층은 주소, 층의 직원은 그 주소의 데이터를 꺼내 주는 코드, 게이트는 코드 앞의 필터입니다."
+        found = script_lint.lint(script(("name", [three])))
+        self.assertEqual(len(found), 1)
+        self.assertIn("짝이 3개", found[0][2])
+        for say in ("웹으로 치면 방송국은 서버, 스피커는 브라우저입니다.", "택시로 치면, 반복문은 이렇게 안내합니다.",
+                    "주소창에 주소를 치면, 요청은 그 사이트의 컴퓨터를 찾아갑니다."):
+            self.assertEqual(script_lint.lint(script(("name", [say]))), [], say)
+
+    def test_naming_fused_to_explanation_flagged(self):
+        for say in ("이 프로그램이 서버의 출입 게이트이고, 이름은 스프링 시큐리티입니다.",
+                    "요청은 코드보다 먼저 이 설정대로 검사를 받고, 개발에서는 이걸 스프링 시큐리티라고 부릅니다."):
+            self.assertTrue(flagged(say, "한 문장에 사실 둘"), say)
+        for say in ("개발에서는 이걸 TLS라고 부릅니다.",
+                    # restapi-6 게시: 이름 문장 안의 '~고,'는 이름이 가리키는 것을 꾸민다
+                    "이렇게 할 일은 할 일 칸에만 적고, 읽기 요청에는 글을 바꾸지 않는 서버의 창구를 레스트 API라고 부릅니다.",
+                    "앱은 이름표를 찾지 못하고, 글쓴이 자리에 언디파인드라는 글자를 띄웁니다."):
+            self.assertFalse(flagged(say, "한 문장에 사실 둘"), say)
+
+    def test_new_topic_after_go_is_note_only(self):
+        two_facts = ["권한이 없는 요청은 게이트에서 돌아가고, 그 주소의 일을 하는 코드는 실행되지 않습니다.",
+                     "관리자 주소는 관리자만 들어간다고 적고, 마지막 줄에는 나머지 주소 전부를 로그인한 사람만 들어간다고 적습니다."]
+        one_fact = ["요청이 코드에 닿습니다.",  # '코드'가 명사로 나온 곳
+                    "검사는 위 줄에서 그 주소를 찾지 못하고, 마지막 줄 규칙을 적용하는 곳까지 내려옵니다.",  # '적용하는'은 관형형
+                    "목록 화면에 띄우려고, 앱은 서버에서 글의 제목만 받아 왔습니다.",  # '~려고,'는 잇는 '~고,'가 아니다
+                    "누구나 들어간다고, 설정의 첫 줄에는 적습니다."]
+        s = script(("fix", two_facts + one_fact))
+        self.assertFalse(any("새 주제" in why for why in reasons(script_lint.lint(s))))
+        noted = [why for why in reasons(script_lint.notes(s)) if "새 주제" in why]
+        self.assertEqual(len(noted), 2, noted)
+        self.assertIn("'돌아가고,' 뒤에 새 주제 '코드는'", noted[0])
+        self.assertIn("'적고,' 뒤에 새 주제 '줄에는'", noted[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "script.json"
+            path.write_text(json.dumps(script(("fix", two_facts[:1] + one_fact[:1]))), encoding="utf-8")
+            code, out = run_main(str(path))
+            self.assertEqual(code, 0)
+            self.assertTrue(out.startswith("?? fix "), out)
+
+    def test_absolute_negation_is_note_only(self):
+        s = script(("a", ["검사를 하나도 빠뜨리지 않으려고 규칙을 한곳에 모읍니다."]))
+        self.assertEqual(script_lint.lint(s), [])
+        self.assertIn("'하나도'", reasons(script_lint.notes(s))[0])
+
     def test_two_noun_name_is_not_a_repeat(self):
         says = ["취소 버튼에서 보입니다.", "취소 버튼이 있습니다.", "취소 버튼을 띄웁니다.", "취소 버튼을 누릅니다."]
         self.assertEqual(script_lint.lint(script(("a", says))), [])
@@ -213,6 +308,96 @@ class ScriptLintTest(unittest.TestCase):
             self.assertEqual([line[:2] for line in out.splitlines()], ["!!", "??"])
 
 
+class JudgeRoundsTest(unittest.TestCase):
+    def test_no_judge_folder_prints_nothing_more(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = judged_video(tmp, {})
+            self.assertEqual(run_main(str(video)), (0, "OK\n"))
+            (Path(tmp) / ".scratch" / "x-shorts" / "judge").mkdir(parents=True)  # 빈 폴더도 마찬가지
+            self.assertEqual(run_main(str(video)), (0, "OK\n"))
+
+    def test_summary_line_counts_rounds_of_latest_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = judged_video(tmp, {
+                "v1-r1a": ("FAIL", rejected(2)), "v1-r1b": ("FAIL", rejected(3)),  # 지난 판은 세지 않는다
+                "v2-r1a": ("FAIL", rejected(5)), "v2-r1b": ("FAIL", rejected(6, start=3)),  # 3·4번이 겹쳐 9건
+                "v2-r2": ("FAIL", rejected(4)), "v2-r3a": ("PASS", [])})
+            code, out = run_main(str(video))
+            self.assertEqual(code, 0)
+            self.assertEqual(out, "OK\n심사: v2 — r1 FAIL 9건, r2 FAIL 4건, r3 PASS\n")
+            # script.json 경로로 부르면(make_tts.py의 녹음 전 검사) 심사 줄을 내지 않는다
+            self.assertEqual(run_main(str(video / "narration" / "script.json")), (0, "OK\n"))
+
+    def test_round_fails_when_one_of_two_judges_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = judged_video(tmp, {"v1-r1a": ("PASS", []), "v1-r1b": ("FAIL", rejected(2))})
+            self.assertEqual(run_main(str(video)), (0, "OK\n심사: v1 — r1 FAIL 2건\n"))
+            self.assertEqual(script_lint.judge_rounds(video), (1, [(1, "FAIL", 2)]))
+
+    def test_same_sentence_from_two_judges_counts_once_and_flow_rejects_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = judged_video(tmp, {"v1-r1a": ("FAIL", ["로그인했어도 관리자가 아니면, 관리자 주소"])})
+            # 다른 심사는 같은 문장을 더 짧게 자르고 띄어쓰기도 다르게 옮겼다
+            write_judgement(video, "v1-r1b", "FAIL", ["로그인했어도 관리자가  아니면, 관리"], flows=["짝짓기 박자가 빠짐"])
+            self.assertEqual(script_lint.judge_rounds(video), (1, [(1, "FAIL", 2)]))
+
+    def test_file_without_verdict_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = judged_video(tmp, {"v1-r1a": ("판정을 적지 않음", rejected(1)), "v1-r2": ("```\nFAIL\n```", rejected(1))})
+            self.assertEqual(run_main(str(video)), (0, "OK\n심사: v1 — r1 판정 없음 1건, r2 FAIL 1건\n"))
+
+    def test_three_fails_without_fewer_rejects_is_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = judged_video(tmp, {"v2-r1a": ("FAIL", rejected(3)), "v2-r1b": ("FAIL", rejected(2, start=3)),
+                                       "v2-r2": ("FAIL", rejected(3)), "v2-r3": ("FAIL", rejected(3, start=7))})
+            code, out = run_main(str(video))
+            self.assertEqual(code, 1)
+            self.assertEqual(out.splitlines(), [
+                "심사: v2 — r1 FAIL 5건, r2 FAIL 3건, r3 FAIL 3건",
+                "!! 심사 FAIL 3회(v2), 퇴짜가 줄지 않는다(3건 → 3건) — 한 문장씩 더 고치지 말고 "
+                "뼈대(필요 장면·순서)부터 다시 짠다. 다시 짰으면 --new-skeleton"])
+
+    def test_fewer_rejects_two_fails_or_final_pass_is_not_flagged(self):
+        cases = {"줄고 있다": {"v1-r1a": 5, "v1-r2": 4, "v1-r3": 2},
+                 "FAIL 두 번": {"v1-r1a": 2, "v1-r2": 4},
+                 "PASS로 끝났다": {"v1-r1a": 2, "v1-r2": 4, "v1-r3": 4, "v1-r4": 0}}
+        for name, counts in cases.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                video = judged_video(tmp, {f: ("FAIL" if n else "PASS", rejected(n)) for f, n in counts.items()})
+                code, out = run_main(str(video))
+                self.assertEqual(code, 0, name)
+                self.assertNotIn("!!", out, name)
+                self.assertTrue(out.startswith("OK\n심사: v1 — r1 FAIL "), name)
+
+    def test_new_skeleton_raises_version_and_clears_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = judged_video(tmp, {"v2-r1a": ("FAIL", rejected(2)), "v2-r2": ("FAIL", rejected(2)),
+                                       "v2-r3": ("FAIL", rejected(4))})
+            self.assertEqual(run_main(str(video))[0], 1)
+            code, out = run_main(str(video), "--new-skeleton", "필요 장면을 로그인 화면으로 바꿈")
+            self.assertEqual(code, 0)
+            self.assertIn("v3-skeleton.md", out)
+            marker = Path(tmp) / ".scratch" / "x-shorts" / "judge" / "v3-skeleton.md"
+            self.assertEqual(marker.read_text(encoding="utf-8"), "필요 장면을 로그인 화면으로 바꿈\n")
+            code, out = run_main(str(video))
+            self.assertEqual(code, 0)
+            self.assertNotIn("!!", out)
+            self.assertTrue(out.startswith("OK\n심사: v3 — 회차 없음"), out)
+            # 회차가 없는 판에서 다시 부르면 판 번호를 더 올리지 않는다
+            self.assertEqual(run_main(str(video), "--new-skeleton")[0], 0)
+            self.assertFalse(marker.with_name("v4-skeleton.md").exists())
+            write_judgement(video, "v3-r1a", "FAIL", rejected(1))
+            self.assertEqual(run_main(str(video)), (0, "OK\n심사: v3 — r1 FAIL 1건\n"))
+
+    def test_new_skeleton_needs_video_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = judged_video(tmp, {})
+            self.assertEqual(run_main(str(video / "narration" / "script.json"), "--new-skeleton")[0], 2)
+            self.assertEqual(run_main("--new-skeleton")[0], 2)
+            self.assertEqual(run_main(str(video), "--new-skeleton")[0], 0)  # 판정이 없으면 v1부터
+            self.assertTrue((Path(tmp) / ".scratch" / "x-shorts" / "judge" / "v1-skeleton.md").is_file())
+
+
 @unittest.skipUnless((ROOT / "restapi-2-shorts").is_dir(), "작업 폴더 대본 없음")
 class RealScriptsTest(unittest.TestCase):
     def test_restapi2_v9_caught_by_repeated_phrase(self):
@@ -238,6 +423,25 @@ class RealScriptsTest(unittest.TestCase):
             self.assertEqual(len(found), len(words), f"{name}: {found}")
             for word, why in zip(words, found):
                 self.assertIn(word, why, name)
+
+    def test_new_sentence_rules_do_not_flag_published(self):
+        """새 `!!` 규칙(긴 조건절, 짝 셋, 설명에 붙인 이름)은 게시된 대본 어디에도 걸리지 않는다."""
+        checked = 0
+        for video in sorted(ROOT.glob("*-shorts")):
+            if not script_lint._published(video) or not (video / "narration" / "script.json").is_file():
+                continue
+            checked += 1
+            lines = list(script_lint.lines_of(script_lint.load(video)))
+            self.assertEqual(script_lint.check_sentences(lines), [], video.name)
+        self.assertGreaterEqual(checked, 9)
+
+    def test_rejected_spring_security_versions_caught(self):
+        scratch = ROOT / ".scratch" / "spring-security-1-shorts"
+        cases = {"script-v15-gate.json": "짝이 3개", "script-v19-s5-judge7-fail.json": "긴 조건절"}
+        for name, word in cases.items():
+            if (scratch / name).is_file():
+                found = reasons(script_lint.lint(script_lint.load(scratch / name)))
+                self.assertTrue(any(word in why for why in found), f"{name}: {found}")
 
 
 if __name__ == "__main__":
