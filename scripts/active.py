@@ -3,6 +3,7 @@
 두 곳의 단계를 항상 함께 바꾼다. 새 세션은 이 둘만 읽고 이어 간다. 프로젝트 루트(video1)에서:
 
     python .claude/skills/shorts/scripts/active.py show             # 진행 중 쇼츠·동시 진행 목록·보류 목록, 없으면 "없음"
+                                                                     # 맨 끝에 PY=<파이썬 경로>(shorts-template/README.md "만드는 순서")
     python .claude/skills/shorts/scripts/active.py start <영상 이름>   # 1. 기획으로 시작(보류한 쇼츠면 그 단계로 이어 감)
     python .claude/skills/shorts/scripts/active.py stage <번호|이름>   # 단계 바꾸기
     python .claude/skills/shorts/scripts/active.py hold             # 진행 중 쇼츠를 보류 목록으로
@@ -18,7 +19,10 @@
 start --parallel은 명세가 이미 있으면 그 Stage 단계로, 없으면 1. 기획으로 더한다(보류 목록에 있던 편은 거기서 뺀다).
 동시 진행 목록에서 10. 게시 완료가 된 편은 목록에 "게시 완료"로 남아 있다가 다음 start --parallel 때 빠진다
 (빠진 뒤에도 명세 Stage 줄은 남으므로 pace.py --video report는 그대로 된다).
-stage로 10. 게시 완료가 되면 규칙 집계(.claude/hooks/rule_audit.py)를 돌려 요약·알림을 덧붙여 출력한다.
+stage로 10. 게시 완료로 바꾸기 전에 시리즈 요약 한도 검사(summary_check.py)를 돌려, 어기면 단계를 그대로 두고 까닭을 찍고 1로 끝난다.
+stage로 10. 게시 완료가 되면 규칙 집계(.claude/hooks/rule_audit.py)를 돌려 .scratch/rule-stats.md를 갱신하고,
+알림 수 한 줄만 찍는다("규칙 알림 <n>개 → .scratch/rule-stats.md", 0개면 "규칙 알림 없음"). 같은 알림은 SessionStart 훅
+(rule_audit.py --hook, 이 파일과 무관)에도 나오고, 표·알림 전체는 회고 흐름이 rule-stats.md에서 읽는다.
 집계가 없거나 실패·시간 초과여도 단계 바꾸기는 그대로다(절차 원본: SKILL.md "규칙이 안 지켜질 때").
 여러 세션이 거의 동시에 고쳐도 다른 편 기록이 날아가지 않게, 고치기는 잠금 파일(.scratch/shorts-active.lock) 안에서
 읽고-고치고-쓰기를 한 번에 하고, 쓰기는 임시 파일을 만든 뒤 원자적으로 바꿔 끼운다.
@@ -31,6 +35,8 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+
+import summary_check
 
 ROOT = Path(__file__).resolve().parents[4]
 STAGES = (
@@ -50,6 +56,9 @@ LOCK_WAIT = 10      # 잠금을 기다리는 최대 시간(초)
 LOCK_STALE = 30     # 이보다 오래된 잠금 파일은 죽은 세션이 남긴 것으로 보고 지운다(초)
 RULE_AUDIT = Path(".claude") / "hooks" / "rule_audit.py"
 RULE_AUDIT_WAIT = 120  # 규칙 집계를 기다리는 최대 시간(초)
+RULE_STATS = ".scratch/rule-stats.md"
+README = Path("shorts-template") / "README.md"  # PY 경로의 원본(프로젝트 루트 기준)
+PY_LINE = re.compile(r"`PY`는 `([^`]+)`")
 
 
 class ActiveError(Exception):
@@ -259,6 +268,29 @@ def rule_audit_summary(root=ROOT, wait=RULE_AUDIT_WAIT):
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+def rule_alert_line(summary):
+    """rule_audit.py 출력에서 '알림:' 아래 '  - ' 줄 수를 세어 한 줄로. 출력이 비면(집계 실패) None."""
+    if not summary:
+        return None
+    lines = summary.splitlines()
+    count = 0
+    if "알림:" in lines:
+        count = sum(1 for line in lines[lines.index("알림:") + 1:] if line.startswith("  - "))
+    return f"규칙 알림 {count}개 → {RULE_STATS}" if count else "규칙 알림 없음"
+
+
+def python_path(root=ROOT):
+    """shorts-template/README.md "만드는 순서" 절의 `PY`는 `<경로>`. 못 찾으면 None."""
+    path = Path(root) / README
+    if not path.exists():
+        return None
+    section = path.read_text(encoding="utf-8").split("## 만드는 순서", 1)
+    if len(section) < 2:
+        return None
+    match = PY_LINE.search(section[1].split("\n## ", 1)[0])
+    return match.group(1) if match else None
+
+
 def _line(entry):
     return f"{entry['name']}: {entry['stage']}. {entry['stage_name']}"
 
@@ -289,14 +321,28 @@ def main(argv):
                 print("없음" if current is None else _line(current))
                 print("동시 진행: " + (", ".join(_line(e) for e in parallel(ROOT)) or "없음"))
                 print("보류: " + (", ".join(held(ROOT)) or "없음"))
+                py = python_path(ROOT)
+                if py:
+                    print(f"PY={py}")
         elif command == "start" and len(args) == 1 and video is None:
             start(ROOT, args[0], parallel=is_parallel)
         elif command == "stage" and len(args) == 1 and not is_parallel:
+            publishing = _stage_number(args[0]) == len(STAGES)
+            if publishing:
+                current = show(ROOT, video)
+                if current is not None:  # 없으면 set_stage가 ActiveError로 알린다
+                    problems = summary_check.check_file(Path(ROOT) / summary_check.SUMMARY, current["name"])
+                    if problems:
+                        print(f"게시 완료로 바꾸지 않음({_line(current)} 그대로): references/summary.md를 고친다.",
+                              file=sys.stderr)
+                        for problem in problems:
+                            print(f"- {problem}", file=sys.stderr)
+                        return 1
             set_stage(ROOT, args[0], video)
-            if _stage_number(args[0]) == len(STAGES):
-                summary = rule_audit_summary(ROOT)
-                if summary:
-                    print("규칙 집계(.scratch/rule-stats.md):\n" + summary)
+            if publishing:
+                line = rule_alert_line(rule_audit_summary(ROOT))  # 집계 파일 갱신은 rule_audit.py가 한다
+                if line:
+                    print(line)
         elif command == "hold" and not args and not is_parallel:
             hold(ROOT, video)
         else:

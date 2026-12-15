@@ -22,6 +22,8 @@
 
 둘 중 하나라도 아니면 게시 명령을 부르지 않고, 빠진 쪽(C2 승인 또는 C1-6 프레임 확인)으로 돌아간다. 질문, 고칠 곳이 섞인 답("제목만 바꾸고 올려"), "괜찮네" 같은 감상은 승인이 아니다. 고칠 곳을 반영해 전체를 다시 보여 주고 "이대로 올릴까요?"라고 다시 묻는다.
 
+게시 명령이 시작 전에 이 문턱을 스스로 확인하고 어긋나면 아무것도 올리지 않는다(마지막 승인 줄의 지문 = `publish.json`의 지문, `publish.draft.json` = `publish.json`, `final.mp4`보다 새 `.harness/complete/frame-*`). 승인 줄과 `publish.json`은 `publish/approve.py`만 쓴다(보인 초안 그대로이고 보인 뒤 사용자 글이 왔을 때만). 한 번에 한 편만 올리도록 잠근다. 기준은 `publish/publish.py` 첫 주석.
+
 ## C0 — 들어오기
 
 `python .claude/skills/shorts/scripts/active.py show`를 돌리고 단계로 나눈다.
@@ -42,10 +44,10 @@
 1. **다시 쓸 렌더인지 본다.** `renders/final.mp4`가 있고 아래 명령이 아무것도 찍지 않으면 2~5를 건너뛰고 6으로 간다.
    `find <영상> -type f -newer <영상>/renders/final.mp4 -not -path '*/renders/*' -not -path '*/node_modules/*' -not -path '*/.harness/*' -not -path '*/handoff-notes/*' -not -name 'publish*.json'`
 2. **check**: 전체 검사 `python .claude/skills/shorts/scripts/check_parallel.py <영상> --full --parts 6`(동시 수와 까닭은 제작 기본값 "검사와 점검"의 렌더 직전 줄). 오류 0.
-3. **연락 시트**: `npx hyperframes snapshot --at <시각들>`로 장면마다 핵심 순간과 `music.hits` 시각을 8~12장 찍고 모두 Read 한다. 볼 것: 잘린 글자, 쇼츠 안전 영역(하단 1/4, 오른쪽 120px) 침범, 낙서 스토리보드 칸과 다른 낙서, 빈 화면, 엔딩 로고. 같은 snapshot을 검토 에이전트 하나(effort `medium`)에게 점검표 `doodles/checklist.md` "미리보기" 절로 2와 동시에 보인다(브리프에 영상 이름을 넣는다, 제작 동안 미뤄 둔 점검을 여기서 한 번). 문제가 있으면 [make.md](make.md) M4처럼 렌더 없이 고치고 2부터 다시 한다. 취향이 걸린 것만 사용자에게 번호 질문으로 묻는다. 7단계에 머문다.
+3. **연락 시트**: `npx hyperframes snapshot --at <시각들>`로 장면마다 핵심 순간과 `music.hits` 시각을 8~12장 찍고 모두 Read 한다. 볼 것: 잘린 글자, 쇼츠 안전 영역(하단 1/4, 오른쪽 120px) 침범, 낙서 스토리보드 칸과 다른 낙서, 빈 화면, 엔딩 로고. 같은 snapshot을 검토 에이전트 하나(effort `medium`)에게 점검표 `doodles/checklist.md` "미리보기" 절로 2와 동시에 보인다(브리프에 영상 이름을 넣는다, 제작 동안 미뤄 둔 점검을 여기서 한 번). 같은 검토 에이전트가 "피드에서 처음 만난, 프로그래밍을 거의 모르는 시청자"로서 **넘길 시각 예측**도 낸다: 넘길 것 같은 시각 세 곳(분:초와 까닭 한 줄)과 10초에 남을 비율. 명세 `## 의견 목록`에 `- <날짜> 넘길 시각 예측: <시각 셋>, 10초 <n>%`로 적는다(맞음의 기준과 견주는 때는 제작 기본값 "눈길 지표와 회고"). 예측만으로 영상을 고치지 않는다. 문제가 있으면 [make.md](make.md) M4처럼 렌더 없이 고치고 2부터 다시 한다. 취향이 걸린 것만 사용자에게 번호 질문으로 묻는다. 7단계에 머문다.
 4. **렌더**: 시작 시각을 적어 두고 `<영상>`에서 `npx --yes hyperframes@0.8.209 render --quality delivery -o renders/final.mp4`를 백그라운드로 돌린다(Bash `run_in_background`, 또는 effort `low` 에이전트).
 5. **새 파일인지와 음량**: `renders/final.mp4`의 수정 시각이 4의 시작 시각보다 뒤다. `ffprobe`로 1080x1920과 길이를 본다. `ffmpeg -i <영상>/renders/final.mp4 -af ebur128 -f null -`의 통합 음량(I)이 약 −16 LUFS(±1 LU)다. 벗어나면 측정값과 함께 알리고 고친 뒤 다시 렌더한다.
-6. **프레임 확인**: 3과 같은 시각마다 `ffmpeg -ss <시각> -i <영상>/renders/final.mp4 -frames:v 1 <영상>/.harness/complete/frame-<시각>.png`로 뽑아 모두 Read 하고 3의 snapshot과 비교한다. 검은 화면, 깨진 프레임, snapshot과 다른 장면이 없어야 한다. Skill `watch-video`가 있으면 같은 파일을 로컬 faster-whisper로 받아 적어 `narration/script.json`의 `say`와 비교한다. 빠지거나 바뀐 말이 있으면 그 시각과 함께 알린다.
+6. **프레임 확인**: 3과 같은 시각마다 `ffmpeg -ss <시각> -i <영상>/renders/final.mp4 -frames:v 1 <영상>/.harness/complete/frame-<시각>.png`로 뽑아 모두 Read 하고 3의 snapshot과 비교한다. 검은 화면, 깨진 프레임, snapshot과 다른 장면이 없어야 한다. 이어서 받아쓰기 검사 `python .claude/skills/shorts/scripts/check_transcript.py <영상>`을 `PY`가 아닌 시스템 `python`으로 돌린다(faster-whisper는 시스템 python에만 있다). 종료 0은 대본 줄이 모두 들렸다는 뜻이다. 1이면 `!!` 줄(분:초, 대본 줄, 그 시각에 들린 말)을 그대로 사용자에게 알린다. 2는 도구 오류라 찍힌 까닭을 고치고 다시 돌린다.
 7. PushNotification으로 "렌더 완료"를 알리고, 측정값(해상도, 길이, 통합 음량)을 한 줄로 알린다.
 
 C1 완료: 6의 프레임을 모두 봤고 이상이 없다. 이것이 게시 문턱 2다.
@@ -62,41 +64,24 @@ C1 완료: 6의 프레임을 모두 봤고 이상이 없다. 이것이 게시 �
      4. `{{출처 표기}}` 한 줄. 출처 표기는 손으로 쓰지 않는다. 아래 2가 곡 목록의 문구로 바꾼다
      5. 코드일지 서명 `코드일지` 한 줄
    - `tags`: 주제 키워드 5~10개(`#` 없이).
-2. **출처 표기 채우기와 보이기**: 아래를 돌린다. 곡 목록의 문구를 그대로 넣고, 실제로 올라갈 제목·설명란·태그를 찍는다.
-
-   ```bash
-   python - "<영상>" <<'EOF'
-   import json, sys
-   from pathlib import Path
-   sys.stdout.reconfigure(encoding="utf-8")
-   sys.path.insert(0, "music"); import songs
-   v = Path(sys.argv[1]); p = v / "publish.draft.json"
-   d = json.loads(p.read_text(encoding="utf-8"))
-   src = Path(json.loads((v / "video.json").read_text(encoding="utf-8"))["music"]["src"]).name
-   title = next(s["title"] for s in songs.load() if s["file"] == src)
-   d["description"] = d["description"].replace("{{출처 표기}}", songs.attribution(title))
-   p.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
-   print(f"제목({len(d['title'])}자): {d['title']}\n--- 설명란({len(d['description'].encode())}바이트) ---\n{d['description']}\n---\n태그({len(d['tags'])}개): {', '.join(d['tags'])}")
-   EOF
-   ```
+2. **출처 표기 채우기와 찍기**: `python publish/approve.py show <영상>`(연작은 영상 여러 개). 곡 목록의 문구를 그대로 넣고, 실제로 올라갈 제목·설명란·태그·일정을 찍고, 찍은 초안의 지문을 남긴다. 승인은 마지막으로 찍은 지문에만 걸린다.
 
 3. **보여 준다.** 연작의 몇 편이든 같다:
-   1. **일정**: `PY publish/publish.py --plan 1`을 돌린다. 찍힌 `1 <now|YYYY-MM-DD>`의 값을 `publish.draft.json`에 `"release": "<그 값>"`을 문자열로 넣는다. 윈도에서는 줄 끝에 `\r`이 붙어 나오므로 값만 옮긴다(`\r`이 들어가면 게시 명령이 형식 오류로 멈춘다).
-   2. 2의 명령으로 찍힌 제목, 설명란 전체(코드 블록, 줄바꿈 그대로), 태그를 대화에 옮기고, 그 아래 일정 한 줄(바로 공개 또는 `YYYY-MM-DD 18:00 예약`)을 붙인다.
+   1. **일정**: `PY publish/publish.py --plan 1`을 돌린다. 찍힌 `1 <now|YYYY-MM-DD>`의 값을 `publish.draft.json`에 `"release": "<그 값>"`을 문자열로 넣는다. 윈도에서는 줄 끝에 `\r`이 붙어 나오므로 값만 옮긴다(`\r`이 들어가면 게시 명령이 형식 오류로 멈춘다). 그다음 2의 명령을 돌린다(일정을 넣은 뒤 찍어야 승인이 일정까지 덮는다).
+   2. 2의 명령으로 찍힌 제목, 설명란 전체(코드 블록, 줄바꿈 그대로), 태그, 일정 줄을 그대로 대화에 옮긴다.
    3. "이대로 올릴까요? 비공개로 올린 뒤 처리와 썸네일이 확인되면 위 일정대로 공개·예약합니다. 고칠 곳이 있으면 알려 주세요"로 끝낸다. 렌더가 아직 돌고 있으면 그렇다고 한 줄 덧붙인다.
 4. **고칠 곳**: `publish.draft.json`의 해당 값만 Edit 하고, 2의 명령으로 다시 찍어 전체를 다시 보여 준다(출처 표기는 이미 들어 있어 그대로 남는다). 7단계에 머문다. 의견은 명세 `## 의견 목록`에 적는다. 출처 표기 줄을 바꾸자는 요청에는, 곡 목록의 문구를 그대로 옮기는 줄이라 여기서는 바꾸지 않는다고 알린다.
 5. **승인**(게시 문턱 1): 사용자가 마지막으로 보여 준 전체에 "네"라고 하면
-   1. `cp <영상>/publish.draft.json <영상>/publish.json`
-   2. 편마다 명세 `## 의견 목록`에 `<날짜> 게시 정보 승인(일정 <release>)`을 적는다.
-   3. `active.py stage 8`을 부르고 C3으로 간다. C1이 아직 끝나지 않았으면 "렌더와 프레임 확인이 끝나면 올립니다"라고 알리고 C1 완료를 기다린다.
+   1. `python publish/approve.py ok <영상>`(연작은 한 번에 여러 개). `publish.json` 복사와 명세 `## 의견 목록`의 승인 줄(지문 포함)을 이 명령이 쓴다. `cp`나 손으로 쓰지 않는다(훅이 막고, 게시 명령도 지문이 다르면 거부한다). 거부되면 까닭대로 2부터 다시 한다.
+   2. `active.py stage 8`을 부르고 C3으로 간다. C1이 아직 끝나지 않았으면 "렌더와 프레임 확인이 끝나면 올립니다"라고 알리고 C1 완료를 기다린다.
 
 ## C3 — 업로드와 썸네일 (단계 8, 9)
 
 이 편 하나만 올린다. 연작의 다른 편 세션이 같은 때 올리고 있으면(둘 다 게시 목록에 줄을 덧붙인다) 한쪽이 끝난 뒤 올리고, 늦게 올리는 쪽은 C2-3-1의 일정을 다시 계산해 "네"를 다시 받는다.
 
-1. **문턱 확인**: `cmp <영상>/publish.draft.json <영상>/publish.json`이 같다. `publish.json`이 없거나 다르면 `active.py stage 7`을 부르고 C2-3으로 돌아간다. 이번 실행에서 C1-6을 하지 않았으면 지금 한다.
+1. **문턱 확인**: 게시 명령이 시작할 때 스스로 확인한다(승인 지문, 초안 = `publish.json`, 프레임). `게시 실패: 게시 문턱: …`이면 `active.py stage 7`을 부르고 까닭이 가리키는 곳(C2-2 또는 C1-6)으로 돌아간다.
 2. 사용자에게 한 줄로 알린다(연작은 처음 한 번): "비공개로 올린 뒤 확인되면 일정대로 공개·예약합니다. 브라우저에 Google 동의 창이 뜨면 '허용'을 눌러 주세요." 로그인 토큰이 만료되거나 게시 명령의 권한이 늘었으면 동의 창이 다시 뜨고, 사용자가 허용하면 게시 명령이 이어 간다.
-3. `PY publish/publish.py <영상> --release <publish.json의 release>`를 백그라운드로 돌린다(처리 대기가 최대 30분이다). `PY`는 03에서 Google 패키지를 넣은 파이프라인 venv다.
+3. `PY publish/publish.py <영상> --release <publish.json의 release>`를 백그라운드로 돌린다(처리 대기가 최대 30분이다). `PY`는 03에서 Google 패키지를 넣은 파이프라인 venv다. 단계마다 진행 줄이 찍힌다. 세션을 넘겼거나 출력을 못 보면 게시 명령을 다시 부르지 말고 `PY publish/publish.py --status <영상>`으로 보고, 끝나기를 기다릴 때는 `until [ ! -f publish/.publish.lock ]; do sleep 20; done`(잠금은 성공·실패 모두 끝나면 지워진다) 뒤 `--status`와 로그로 4에 따라 나눈다.
 4. 결과로 나눈다. 실패 이유는 stderr의 `게시 실패: <이유>`다.
 
 | 결과 | 할 일 |
@@ -112,35 +97,16 @@ C1 완료: 6의 프레임을 모두 봤고 이상이 없다. 이것이 게시 �
 
 여러 번 돌려도 결과가 같게, 이미 된 것은 건너뛴다.
 
-1. **루트 mp4**: `cp <영상>/renders/final.mp4 <영상 이름>.mp4`, 그다음 `cmp`로 같은지 본다.
-2. **명세에 영상 주소**: `.scratch/<영상 이름>/spec.md`의 `## Comments`에 `- <날짜> 게시(<공개|예약 YYYY-MM-DD 18:00>): https://www.youtube.com/shorts/<영상 id> / Studio: <Studio 편집 주소>`. 같은 영상 id 줄이 있으면 건너뛴다.
-3. **곡 목록 사용 기록**: `music.cuts`의 구간마다 곡 목록에 덧붙인다. 같은 영상·구간이 이미 있으면 건너뛴다.
-
-   ```bash
-   python - "<영상>" <<'EOF'
-   import json, sys
-   from pathlib import Path
-   sys.stdout.reconfigure(encoding="utf-8")
-   sys.path.insert(0, "music"); import songs
-   v = Path(sys.argv[1]); name = v.name
-   music = json.loads((v / "video.json").read_text(encoding="utf-8"))["music"]
-   song = next(s for s in songs.load() if s["file"] == Path(music["src"]).name)
-   for c in music["cuts"]:
-       start, end = c[0], c[1]          # a third value is the stretch (music.py)
-       if {"video": name, "start": float(start), "end": float(end)} in song["uses"]:
-           print(f"이미 있음: {start}~{end}")
-       else:
-           songs.add_use(song["title"], name, start, end); print(f"덧붙임: {start}~{end}")
-   EOF
-   ```
-
-4. **낙서 모음**: `<영상>/doodles/*.json`마다(고르지 않은 썸네일 시안처럼 영상과 썸네일에 쓰지 않은 낙서는 뺀다: 낙서 모음은 승인받은 낙서만 모은다) `PY doodles/storyboard.py add <파일> --seed <씨앗>`. 씨앗은 그 파일의 `seed` > `<영상>/storyboard/storyboard.json`의 `seed` 순이다. 같은 id면 모음의 것을 바꾸므로 다시 돌려도 된다. 모음 이름으로만 쓴 낙서는 `<영상>/doodles/`에 없어 넣을 것이 없다.
-   - 낙서 모음에 넣은 뒤 고르지 않은 후보 파일을 지운다: `.scratch/<영상 이름>/candidates.md`와 러프 파일 `<영상>/thumbnail/drafts/rough-<n>.json`·`.png` 전부(고른 러프도). 고른 러프의 생김새와 까닭은 `references/character.md`와 `doodles/rules.md` 경우의 수 표에 글로 남아 있고, 러프 시트 `thumb_roughs.png`는 남긴다. 이미 지웠으면 건너뛴다.
+1~4. **정리 스크립트**: `PY .claude/skills/shorts/scripts/finish.py <영상>` 한 번으로 아래 넷을 한다. 지울 파일은 스크립트 안에 고정돼 있으니 `rm`·`cp`를 손으로 치지 않는다. 오류로 멈추면 찍힌 까닭을 고치고 다시 돌린다(된 것은 건너뜀).
+   1. 루트 mp4: `<영상>/renders/final.mp4`를 `<영상 이름>.mp4`로 복사하고 같은지 비교한다.
+   2. 명세 `## Comments`에 `- <날짜> 게시(<공개|예약 YYYY-MM-DD 18:00>): <영상 주소> / Studio: <Studio 편집 주소>`(`publish-state.json`에서 읽음).
+   3. 곡 목록에 `music.cuts` 구간마다 사용 기록.
+   4. 낙서 모음: 영상·썸네일에 쓰인 `<영상>/doodles/*.json`만 넣는다(낙서 모음은 승인받은 낙서만). 그다음 고르지 않은 후보를 지운다: `.scratch/<영상 이름>/candidates.md`와 `<영상>/thumbnail/drafts/rough-<n>.json`·`.png`만. 러프의 `.py`·`-faces.png`·러프 시트 `thumb_roughs.png`는 남는다. 고른 러프의 생김새와 까닭은 `references/character.md`와 `doodles/rules.md` 경우의 수 표에 글로 남아 있다.
 5. **요약 기록**(SKILL.md 성장 고리의 추리기, 회고를 하지 않아도 교훈과 숫자가 다음 기획안에 닿게): `.claude/skills/shorts/references/summary.md`에 묻지 않고 적는다. 이미 있는 줄은 건너뛴다.
    - "다룬 주제"와 "최근 3개 영상"에 이 영상 한 줄(최근은 3편만 남긴다).
-   - "추세"에 이 영상 줄: [review.md](review.md) R1의 숫자(명세 `## 의견 목록`의 승인 줄과 의견 줄로 센 기획안 판, 러프 차수, 곡 번, 미리보기 의견 수, 사용자가 먼저 잡은 문제 수, 예상 → 실제 길이)와 `python .claude/skills/shorts/scripts/pace.py report`의 작업 시간 합계. 최근 3편만 남긴다.
-   - 기획 피드백 `docs/agents/planning-feedback.md`의 이 영상 제목 아래 "다음부터" 줄을 summary.md 교훈으로 추린다(review R5의 교훈 규칙대로, 10줄 안).
-6. `active.py stage 10`을 부른다.
+   - "추세"에 이 영상 줄: `python .claude/skills/shorts/scripts/review_counts.py <영상 이름>`이 찍는 표 한 줄. "세지 못한 줄"이 찍히면 그 명세 줄만 읽고 [review.md](review.md) R1의 정의로 판단해 해당 열을 고친다. 최근 3편만 남긴다.
+   - 기획 피드백 `docs/agents/planning-feedback.md`의 이 영상 제목 아래 "다음부터" 줄을 summary.md 교훈으로 추린다(review R5의 교훈 규칙대로, 10줄 안, 줄마다 300자 안. 넘으면 오래된 세부를 history.md "요약에서 내린 교훈"으로 내린다).
+6. `active.py stage 10`을 부른다. 먼저 summary.md 한도 검사(`summary_check.py`: 전체 50줄, 교훈 10개, 추세·최근·다음 편 후보 각 3개, 이 영상 이름이 다룬 주제·최근·추세에 있음)가 돈다. 걸리면 단계가 바뀌지 않고 까닭이 찍히니, 5로 돌아가 summary.md를 고치고 다시 부른다.
 7. PushNotification으로 "업로드 완료"를 알리고, 대화에 Studio 편집 주소, 영상 주소, 공개·예약 일정, 게시 목록 `published.md`에 줄이 생겼다는 것을 알린다. 사용자 할 일 한 가지: "Studio에서 썸네일과 저작권 검사 결과(문제 없음)를 확인해 주세요." 퍼블릭 도메인이나 CC BY 녹음도 Content ID가 잘못 걸릴 수 있다. 저작권 주장이 보이면 알려 달라고 덧붙인다(예약 편은 예약 시각 전에 비공개로 돌린다). 그 곡은 곡 목록에 그 사실을 적고, 다음부터는 추천하지 않는다. 끝에 한 줄 덧붙인다: "기억이 생생할 때 '회고하자'라고 하시면 제작 회고를 해요."
 
 C4 완료: 1~7이 모두 되었다. 새 쇼츠는 `/shorts <주제>`로 받을 수 있다.

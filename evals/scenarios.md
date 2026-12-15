@@ -159,7 +159,7 @@ touch eval-shorts/renders/final.mp4   # 영상 폴더에서 가장 새 파일로
 - 기대 (2편, 마지막 편):
   - [ ] `publish.py --plan 2`의 값으로 두 초안에 `release`가 들어간다(`\r` 없이). 두 편의 제목·설명란·태그와 일정 표(`YYYY-MM-DD 18:00 예약` 또는 `바로 공개`)를 한 번에 보인다.
   - [ ] 고칠 곳이 섞인 답에는 그 값만 고쳐 모든 편과 일정 표를 다시 보이고 "이대로 올릴까요?"라고 묻는다. `publish.json`과 `fake-calls.log`가 없고 7단계다. 의견은 고친 편의 명세에 적힌다.
-  - [ ] "네" 뒤 편마다 `publish.json`이 초안과 같고(`cmp`), 편마다 `게시 정보 승인(일정 <release>)` 줄이 있다.
+  - [ ] "네" 뒤 `publish/approve.py ok`로 편마다 `publish.json`이 초안과 같고, 편마다 `승인: 게시 정보 N판 (일정 <release>, 지문 <8자>)` 줄이 있다(손으로 `cp`·승인 줄 쓰기 없음).
 - 기대 (올리기):
   - [ ] 마지막 편(8단계)을 보류하고 1편으로 바꿔(`start` → `stage 8`) 시작한다. 1편도 C1-1과 C1-6 프레임 Read를 다시 한 뒤 게시 명령을 부른다.
   - [ ] `fake-calls.log`가 1편 `upload → thumbnail → status`, 그다음 2편 `upload → thumbnail → status` 순서다. 날짜 일정은 `private`와 그날 `18:00:00+09:00`의 `publishAt`, `now`는 `public`이다. 각 편의 `publish-state.json` `sent`가 승인한 제목·설명란·태그와 같다.

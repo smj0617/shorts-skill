@@ -176,14 +176,17 @@ class ActiveTest(unittest.TestCase):
         import contextlib
         import io
         out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        err = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
         old = active.ROOT
         active.ROOT = self.root
         try:
-            with contextlib.redirect_stdout(out):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = active.main(list(argv))
         finally:
             active.ROOT = old
         out.flush()
+        err.flush()
+        self.err = err.buffer.getvalue().decode("utf-8")
         return code, out.buffer.getvalue().decode("utf-8")
 
     def _fake_audit(self, body):
@@ -191,13 +194,84 @@ class ActiveTest(unittest.TestCase):
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(body, encoding="utf-8")
 
+    def _summary(self, *shorts, lessons=1):
+        """임시 루트에 시리즈 요약(references/summary.md)을 둔다. shorts는 짧은 이름(xss-1)."""
+        path = self.root / active.summary_check.SUMMARY
+        path.parent.mkdir(parents=True, exist_ok=True)
+        names = list(shorts)
+        lines = ["# 시리즈 요약", "", "## 교훈 (10줄 안)", ""] + [f"- 교훈 {i}" for i in range(lessons)]
+        lines += ["", "## 추세 (최근 3편)", "", "| 영상 | 곡 |", "|---|---|"] + [f"| {n} | 1곡 |" for n in names]
+        lines += ["", "## 최근 3개 영상", ""] + [f"- {n}-shorts" for n in names]
+        lines += ["", "## 다룬 주제 (쇼츠만)", ""] + [f"- {n}: 주제" for n in names]
+        lines += ["", "## 다음 편 후보 (3줄까지)", "", "- 후보"]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def test_publishing_checks_summary_before_changing_the_stage(self):
+        active.start(self.root, "xss-1-shorts")
+        self._summary("xss-2", lessons=11)
+        code, out = self._cli("stage", "10")
+        self.assertNotEqual(code, 0)
+        self.assertIn("xss-1-shorts: 1. 기획 그대로", self.err)
+        self.assertIn("'## 교훈' 글머리 11개", self.err)
+        self.assertIn("'## 다룬 주제' 절에 xss-1이(가) 없다", self.err)
+        self.assertEqual(active.show(self.root)["stage"], 1)
+        self.assertEqual(self.spec("xss-1-shorts").splitlines()[0], "Stage: 1. 기획")
+        self._summary("xss-1")
+        self.assertEqual(self._cli("stage", "10"), (0, ""))
+        self.assertEqual(active.show(self.root)["stage"], 10)
+
+    def test_publishing_without_summary_file_keeps_the_stage(self):
+        active.start(self.root, "xss-1-shorts")
+        code, _ = self._cli("stage", "게시 완료")
+        self.assertNotEqual(code, 0)
+        self.assertIn("summary.md가 없다", self.err)
+        self.assertEqual(active.show(self.root)["stage"], 1)
+
+    def test_publishing_with_video_checks_that_video(self):
+        active.start(self.root, "xss-1-shorts")
+        active.start(self.root, "xss-2-shorts", parallel=True)
+        self._summary("xss-1")
+        code, _ = self._cli("stage", "10", "--video", "xss-2-shorts")
+        self.assertNotEqual(code, 0)
+        self.assertIn("xss-2", self.err)
+        self.assertEqual(active.show(self.root, "xss-2-shorts")["stage"], 1)
+        self.assertEqual(self._cli("stage", "10"), (0, ""))  # 진행 중 쇼츠 xss-1은 적혀 있다
+
     def test_publishing_prints_rule_audit_summary(self):
         active.start(self.root, "xss-1-shorts")
-        self._fake_audit("import sys\nsys.stdout.reconfigure(encoding='utf-8')\nprint('알림: 검사 시점 2번')\n")
+        self._summary("xss-1")
+        self._fake_audit("import sys\nsys.stdout.reconfigure(encoding='utf-8')\n"
+                         "print('규칙 감사 최근 14일\\n  녹음 허락: 0/0/0\\n알림:\\n  - 검사 시점 2번\\n  - 녹음 허락 3번')\n")
         code, out = self._cli("stage", "게시 완료")
         self.assertEqual(code, 0)
-        self.assertIn("알림: 검사 시점 2번", out)
+        self.assertEqual(out.splitlines(), ["규칙 알림 2개 → .scratch/rule-stats.md"])  # 표·알림 본문은 찍지 않는다
         self.assertEqual(active.show(self.root)["stage"], 10)
+
+    def test_publishing_without_alarms_prints_no_alarm_line(self):
+        active.start(self.root, "xss-1-shorts")
+        self._summary("xss-1")
+        self._fake_audit("print('rule table')\n")
+        code, out = self._cli("stage", "10")
+        self.assertEqual((code, out.splitlines()), (0, ["규칙 알림 없음"]))
+
+    def test_rule_alert_line_counts_alarms(self):
+        self.assertIsNone(active.rule_alert_line(""))
+        self.assertEqual(active.rule_alert_line("규칙 감사\n  녹음 허락: 0/0/0\n자세히: .scratch/rule-stats.md"), "규칙 알림 없음")
+        self.assertEqual(active.rule_alert_line("표\n  - 표 안의 줄\n알림:\n  - 하나"), "규칙 알림 1개 → .scratch/rule-stats.md")
+
+    def test_cli_show_ends_with_python_path_from_readme(self):
+        readme = self.root / active.README
+        readme.parent.mkdir(parents=True, exist_ok=True)
+        readme.write_text("# 템플릿\n\n`PY`는 `C:\\wrong\\python.exe`다.\n\n## 만드는 순서\n\n"
+                          "`PY`는 `C:\\venv\\Scripts\\python.exe`(numpy)다.\n\n## 다음 절\n", encoding="utf-8")
+        code, out = self._cli("show")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines(), ["없음", "동시 진행: 없음", "보류: 없음", "PY=C:\\venv\\Scripts\\python.exe"])
+        readme.write_text("## 만드는 순서\n\nPY 없음\n", encoding="utf-8")
+        self.assertEqual(self._cli("show")[1].splitlines()[-1], "보류: 없음")  # 못 찾으면 줄 생략
+
+    def test_real_readme_has_python_path(self):
+        self.assertTrue(active.python_path(active.ROOT).endswith("python.exe"))
 
     def test_other_stages_do_not_run_rule_audit(self):
         active.start(self.root, "xss-1-shorts")
@@ -208,6 +282,7 @@ class ActiveTest(unittest.TestCase):
     def test_publishing_works_without_or_with_broken_rule_audit(self):
         active.start(self.root, "xss-1-shorts")
         active.start(self.root, "xss-2-shorts", parallel=True)
+        self._summary("xss-1", "xss-2")
         self.assertEqual(self._cli("stage", "10"), (0, ""))  # 스크립트 없음
         self._fake_audit("raise SystemExit('깨짐')\n")
         self.assertEqual(self._cli("stage", "10", "--video", "xss-2-shorts"), (0, ""))

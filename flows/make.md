@@ -72,7 +72,7 @@ S6이 끝나면 녹음 시각(`narration/timing.json`)과 곡(`assets/bgm.mp3`)�
 
 레이어 html은 손으로 쓰지 않는다. 모두 생성 스크립트가 만들고, 고칠 때도 스크립트나 그 입력(`storyboard.json`, 낙서 설명, `video.json`)을 고쳐 다시 돌린다. 도구 설명의 원본은 `<영상>/README.md` "만드는 순서" 5~7과 각 스크립트 첫 주석이다. 시각은 모두 `narration/timing.json`에서 읽으므로, 다시 녹음하면 스크립트만 다시 돌린다.
 
-1. **뼈대와 미리보기.** `<영상>/narration`에서 `python make_timeline.py`, `<영상>`에서 `python narration/build.py`(`index.html`, 종이 `compositions/paper.html`, 엔딩 `compositions/ending.html`을 만든다), 그다음 `npx hyperframes preview --background`(탭을 스스로 연다. `start`·`explorer` 등으로 주소를 또 열지 않는다, xss-6: 탭이 두 번 열림). 이미 켜져 있으면(`preview --status`) 다시 켜지 않고 주소만 알린다. 주소를 적어 두고 끝날 때까지 켜 둔다. 미리보기가 새로고침되지 않으면 먼저 사용자가 보는 탭이 Studio 주소인지와 `preview --status`를 확인한다. 움직임 계획에 박에 맞출 칸이 있으면 박 시각 `narration/beats.json`도 이때 만든다(만든 법은 `proxy-shorts/narration/beats.json`의 `_`).
+1. **뼈대와 미리보기.** `<영상>/narration`에서 `python make_timeline.py`, `<영상>`에서 `python narration/build.py`(`index.html`, 종이 `compositions/paper.html`, 엔딩 `compositions/ending.html`을 만든다), 그다음 `npx hyperframes preview --background`(탭을 스스로 연다. `start`·`explorer`·`Start-Process` 등으로 주소를 또 열지 않는다, xss-6·restapi-6: 탭이 두 번 열림, 훅 `studio_guard.py`가 막음). 이미 켜져 있으면(`preview --status`) 다시 켜지 않고 주소만 알린다. 주소를 적어 두고 끝날 때까지 켜 둔다. 미리보기가 새로고침되지 않으면 먼저 사용자가 보는 탭이 Studio 주소인지와 `preview --status`를 확인한다. 움직임 계획에 박에 맞출 칸이 있으면 박 시각 `narration/beats.json`도 이때 만든다(만든 법은 `proxy-shorts/narration/beats.json`의 `_`).
 2. **장면 레이어는 먼저 표로.** `python compositions/keys.py`가 M2 애니메틱의 표(`cast`·`keys`)로 장면 레이어를 모두 만든다(`compositions/scene-<무대 첫 장면>.html`과 `host:` 줄, 떨림 있음). 무대(`"continue": true`로 이어진 장면)마다 레이어 하나다. 상태 바꾸기, 줌·클로즈업, 되감기, 박에 튀기, 등장·퇴장, 덧붙이기·깜빡임은 표로 된다. 표로 안 되는 움직임이 있는 무대만 첫 장면에 `"script": "make_scene_<x>.py"`를 적고 아래처럼 에이전트에게 맡긴다(그 스크립트도 `kit.Family`로 상태 묶음을 쓴다). 두 영상에서 같은 손 움직임이 나오면 마무리 때 `keys.py`의 `do`로 올린다.
 
    손으로 짜는 무대는 장면(또는 이어진 장면 2~3개)마다 레이어 하나, 에이전트 하나다. 한 파일은 한 에이전트만 고친다.
@@ -92,7 +92,7 @@ S6이 끝나면 녹음 시각(`narration/timing.json`)과 곡(`assets/bgm.mp3`)�
 5. **루트 통합은 Claude 혼자 한다.** 장면이 루트에 들어가 6의 맞춰 보기를 통과하면 그 장면만 바로 보이고(SKILL.md "기다리는 시간 채우기"), 그 장면 의견은 M2 표대로 바로 고친다. 레이어가 끝나는 대로 `host:` 줄을 `narration/template.html`의 host 자리에 끼우고(words 줄 포함) `python narration/build.py`. 검사·점검은 하지 않고(제작 기본값 "검사와 점검") 확인은 snapshot으로 한다.
 6. **시트와 움직임 계획에 맞춰 본다.** 장면마다 핵심 순간을 움직임 계획의 cue 시각에 `npx hyperframes snapshot --at ...`으로 6장 안팎 찍어 시트의 칸과 계획의 사건에 비교한다. 다른 곳은 그 레이어 에이전트에게 돌려보낸다. 맞으면 점검 없이 바로 M4로 넘겨 보인다.
 
-M3 완료: `make_words.py`에 `!!` 줄이 없고, snapshot이 시트의 장면 칸과 움직임 계획의 사건에 맞고, `npx hyperframes preview --status`가 켜져 있다고 나온다.
+M3 완료: `make_timeline.py`·`build.py`(엔딩)·`make_words.py`에 `!!` 줄이 없고(cookie-1: 엔딩 로고가 낭독 끝 전에 나온 것을 메모 한 줄이라 지나쳤다), snapshot이 시트의 장면 칸과 움직임 계획의 사건에 맞고, `npx hyperframes preview --status`가 켜져 있다고 나온다.
 
 ## M4 — 미리보기 (단계 6)
 

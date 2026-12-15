@@ -1,19 +1,18 @@
-"""검사를 구간으로 나눠 동시에 돌리고 결과를 합친다 (2026-11-11 사용자: "전체 검사도 병렬로 해서 병합하는 방식으로",
-"검사가 느리다": 고치는 중에는 사건 시각만 가볍게, 렌더 직전 전체 검사만 대비·craft를 켠다).
+"""렌더 전 전체 검사: 장면 경계로 자른 구간마다 hyperframes check를 동시에 돌리고 결과를 합친다.
 
-`npm run check` 한 번은 10분을 넘긴다(proxy-shorts, transaction-shorts). 구간마다 브라우저를 따로 띄우므로 동시 수만큼
-빨라진다. 동시 수는 기본 3(그 이상은 브라우저끼리 CPU를 다퉈 오히려 느려진다).
+쓰는 법은 이것 하나다(complete C1, 렌더 직전 한 번, video1 루트에서):
 
-    python .claude/skills/shorts/scripts/check_parallel.py <영상 폴더>           # 고치는 중(기본, 가벼움)
-    python .claude/skills/shorts/scripts/check_parallel.py <영상 폴더> --full    # 렌더 직전 전체 검사(한 번)
+    python .claude/skills/shorts/scripts/check_parallel.py <영상 폴더> --full
 
-  기본(고치는 중): 사건 시각에서만 본다(--at). 사건 시각은 compositions/keys.py가 남긴 .harness/check-times.json
-                  (표의 줄 시각), 없으면 timing.json 문장마다 시작·가운데. --no-craft --no-contrast --cache --budget 120s.
-  --full:         장면 경계로 자른 구간(--range)마다 기본 표본 + 대비 + craft, 캐시 없이.
-  --parts N       동시 수(기본: --range 있으면 3, 없으면 6).  --range a,b 여러 번: 그 구간만(바뀐 구간만 다시 볼 때, 그 구간의 사건 시각만).
-  --cli           검사 CLI(기본 CHECK_CLI). craft·cache·budget은 0.9 판부터 있어 렌더용 고정 판(package.json)과 따로 둔다.
-                  "pinned"면 npm run check(고정 판). 그 판이 모르는 옵션은 빼고 무엇을 뺐는지 알린다.
-  -- 뒤:          check에 그대로 넘길 인자.
+  --full: 구간(--range)마다 기본 표본 + 대비 + craft, 캐시 없이. 동시 수 6(--parts는 6 이상만).
+  규칙 원본은 docs/agents/shorts-defaults.md "검사와 점검". 제작(5)·미리보기(6) 중에는 검사하지 않는다
+  (확인은 snapshot과 make_words.py의 !!).
+
+훅 .claude/hooks/check_guard.py가 막는 것: `--full` 없는 실행(가벼운 검사, --range 구간 검사), `--full --parts` 6 미만,
+`npm run check`·`npx hyperframes check`. 아래 옵션 중 막히지 않는 것만 쓴다.
+  --cli   검사 CLI(기본 CHECK_CLI). "pinned"면 package.json 고정 판(그 판이 모르는 옵션은 빼고 알린다).
+  -- 뒤:  check에 그대로 넘길 인자.
+  (--full 없는 기본 모드, --range는 코드에 남아 있지만 훅이 막는다.)
 
 구간마다 로그는 <영상>/.harness/check/<이름>.log. 끝나면 구간별 종료 코드와 error·warning 줄만 모아 찍고,
 하나라도 실패하면 종료 코드 1.
