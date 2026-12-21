@@ -14,7 +14,9 @@
 `.scratch/<영상>/judge/v<판>-r<회차><a|b>.md`에 쓴다(마지막 줄 `PASS`·`FAIL`, 퇴짜 줄은 script-judge.md "출력 형식").
 그 폴더에 판정 파일이 있으면 끝에 `심사: v2 — r1 FAIL 9건, r2 FAIL 4건, r3 PASS` 한 줄을 낸다. 한 회차는 파일 하나라도
 FAIL이면 FAIL이고, 퇴짜 수는 그 회차 파일들의 퇴짜 줄을 합친 수다(같은 문장은 한 번). 최신 판에서 FAIL이 3회 이상이고
-마지막 회차의 퇴짜가 직전 회차보다 줄지 않았으면 `!! 심사 FAIL …`(종료 코드 1)로 뼈대부터 다시 짜라고 알린다.
+마지막 회차의 퇴짜가 직전 회차보다 줄지 않았고, 그 퇴짜 가운데 같은 판 앞 회차에서 이미 퇴짜 난 자리(장면과 문장 앞 12자)가
+있으면 `!! 심사 FAIL …`(종료 코드 1)로 뼈대부터 다시 짜라고 알린다. 퇴짜가 매번 새 자리에서만 나면 막지 않는다
+(openapi-typescript-2 시범: v8·v9가 매 회차 고친 곳은 통과하고 새 자리만 걸렸는데 개수만 세서 뼈대를 두 번 다시 짰다, 2026-12-21 사용자).
 다시 짰으면 `--new-skeleton`이 `v<n+1>-skeleton.md`(까닭 한 줄)를 만들어 판 번호를 올리고, 새 판정은 `v<n+1>-r1a.md`부터 쓴다.
 
 퇴짜 목록 출처(새 퇴짜가 나오면 여기 상수에 더한다):
@@ -510,12 +512,8 @@ def _read_judgement(path):
     return (verdicts.pop() if len(verdicts) == 1 else None), rejects
 
 
-def judge_rounds(video):
-    """최신 판의 심사 회차. (판 번호, [(회차, 'PASS'|'FAIL'|None, 퇴짜 수)]), 판정·뼈대 파일이 없으면 None.
-
-    한 회차는 파일 하나라도 FAIL이면 FAIL, 모두 PASS면 PASS다. 퇴짜 수는 그 회차 파일들의 퇴짜 줄
-    (문장 퇴짜는 장면과 문장 머리가 같으면 한 번, 흐름 퇴짜는 줄마다)을 합친 수다.
-    """
+def _judge_round_keys(video):
+    """judge_rounds와 같되 퇴짜 수 대신 퇴짜 열쇠 집합을 준다."""
     folder = judge_dir(video)
     names = sorted(folder.iterdir()) if folder.is_dir() else []
     files = [(m, p) for p in names for m in [_JUDGE_FILE.fullmatch(p.name)] if m]
@@ -532,16 +530,30 @@ def judge_rounds(video):
     for number in sorted(by_round):
         verdicts = [v for v, _ in by_round[number]]
         verdict = "FAIL" if "FAIL" in verdicts else "PASS" if all(v == "PASS" for v in verdicts) else None
-        rounds.append((number, verdict, len(set().union(*(keys for _, keys in by_round[number])))))
+        rounds.append((number, verdict, set().union(*(keys for _, keys in by_round[number]))))
     return latest, rounds
+
+
+def judge_rounds(video):
+    """최신 판의 심사 회차. (판 번호, [(회차, 'PASS'|'FAIL'|None, 퇴짜 수)]), 판정·뼈대 파일이 없으면 None.
+
+    한 회차는 파일 하나라도 FAIL이면 FAIL, 모두 PASS면 PASS다. 퇴짜 수는 그 회차 파일들의 퇴짜 줄
+    (문장 퇴짜는 장면과 문장 머리가 같으면 한 번, 흐름 퇴짜는 줄마다)을 합친 수다.
+    """
+    judged = _judge_round_keys(video)
+    if not judged:
+        return None
+    version, rounds = judged
+    return version, [(number, verdict, len(keys)) for number, verdict, keys in rounds]
 
 
 def judge_report(video):
     """심사 회차 줄. (낼 줄들, 걸렸는가). 판정 파일이 없으면 ([], False)."""
-    judged = judge_rounds(video)
+    judged = _judge_round_keys(video)
     if not judged:
         return [], False
-    version, rounds = judged
+    version, keyed = judged
+    rounds = [(number, verdict, len(keys)) for number, verdict, keys in keyed]
     if not rounds:
         return [f"심사: v{version} — 회차 없음(뼈대를 다시 짠 판, 판정은 v{version}-r1a.md부터)"], False
     parts = [f"r{number} " + ("PASS" if verdict == "PASS" else f"{verdict or '판정 없음'} {count}건")
@@ -549,8 +561,12 @@ def judge_report(video):
     out = [f"심사: v{version} — {', '.join(parts)}"]
     fails = sum(1 for _, verdict, _ in rounds if verdict == "FAIL")
     # 마지막 회차가 FAIL일 때만 본다(PASS로 끝났으면 통과한 판이다). 직전 회차가 PASS였으면 그 퇴짜는 0건이다.
-    if fails >= JUDGE_STUCK_FAILS and rounds[-1][1] == "FAIL" and rounds[-1][2] >= rounds[-2][2]:
-        out.append(f"!! 심사 FAIL {fails}회(v{version}), 퇴짜가 줄지 않는다({rounds[-2][2]}건 → {rounds[-1][2]}건) — "
+    # 퇴짜가 줄지 않아도 매번 새 자리면 한 문장씩 고치는 게 듣고 있다. 앞 회차에 걸린 자리가 다시 걸릴 때만 막는다.
+    repeated = keyed[-1][2] & set().union(*(keys for _, _, keys in keyed[:-1])) if len(keyed) > 1 else set()
+    if fails >= JUDGE_STUCK_FAILS and rounds[-1][1] == "FAIL" and rounds[-1][2] >= rounds[-2][2] and repeated:
+        spots = ", ".join(f"[{scene}] {head}" for scene, head in sorted(repeated))
+        out.append(f"!! 심사 FAIL {fails}회(v{version}), 퇴짜가 줄지 않고({rounds[-2][2]}건 → {rounds[-1][2]}건) "
+                   f"같은 자리가 다시 걸린다({spots}) — "
                    "한 문장씩 더 고치지 말고 뼈대(필요 장면·순서)부터 다시 짠다. 다시 짰으면 --new-skeleton")
         return out, True
     return out, False

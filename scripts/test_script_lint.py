@@ -350,12 +350,15 @@ class JudgeRoundsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             video = judged_video(tmp, {"v2-r1a": ("FAIL", rejected(3)), "v2-r1b": ("FAIL", rejected(2, start=3)),
                                        "v2-r2": ("FAIL", rejected(3)), "v2-r3": ("FAIL", rejected(3, start=7))})
+            # 퇴짜가 줄지 않아도 r3의 셋은 모두 새 자리라 막지 않는다
+            self.assertEqual(run_main(str(video)), (0, "OK\n심사: v2 — r1 FAIL 5건, r2 FAIL 3건, r3 FAIL 3건\n"))
+            write_judgement(video, "v2-r3", "FAIL", rejected(2, start=7) + rejected(1, start=4))  # 4번은 r1에 걸렸던 자리
             code, out = run_main(str(video))
             self.assertEqual(code, 1)
             self.assertEqual(out.splitlines(), [
                 "심사: v2 — r1 FAIL 5건, r2 FAIL 3건, r3 FAIL 3건",
-                "!! 심사 FAIL 3회(v2), 퇴짜가 줄지 않는다(3건 → 3건) — 한 문장씩 더 고치지 말고 "
-                "뼈대(필요 장면·순서)부터 다시 짠다. 다시 짰으면 --new-skeleton"])
+                "!! 심사 FAIL 3회(v2), 퇴짜가 줄지 않고(3건 → 3건) 같은 자리가 다시 걸린다([fix] 퇴짜4번문장은설정에한줄) — "
+                "한 문장씩 더 고치지 말고 뼈대(필요 장면·순서)부터 다시 짠다. 다시 짰으면 --new-skeleton"])
 
     def test_fewer_rejects_two_fails_or_final_pass_is_not_flagged(self):
         cases = {"줄고 있다": {"v1-r1a": 5, "v1-r2": 4, "v1-r3": 2},
